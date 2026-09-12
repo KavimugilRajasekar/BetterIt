@@ -7,21 +7,37 @@ Requires: Python 3.8+  |  stdlib only (tkinter, ctypes, urllib, subprocess)
 
 Flow
 ────
-  1. Check: run  "C:\\Program Files\\BetterIt\\BetterIt.exe" --version  and
-             compare with latest GitHub release tag.
-  2. If nothing to do → print status and exit silently (no GUI).
-  3. If new install or update available → show PromptApp (no UAC yet).
-  4. User clicks Install / Update → elevate to Admin via UAC → InstallerApp.
-     User clicks Cancel           → exit quietly.
+  1. Fetch https://api.github.com/repos/KavimugilRajasekar/BetterIt/releases/latest
+     Run  "C:\\Program Files\\BetterIt\\BetterIt.exe" --version  to get installed ver.
 
-Admin elevation
-───────────────
-  The script re-launches itself with ShellExecuteW "runas" only AFTER the
-  user has confirmed.  A sentinel flag  --do-install  is passed so the
-  re-launched (elevated) copy skips straight to InstallerApp.
+  2. Decide:
+       · EXE absent                        → new installation
+       · EXE present, release is newer     → update available
+       · EXE present, version is current   → print message, exit (no GUI)
+
+  3. Show PromptApp — tells the user what will happen (new install / update).
+       · "Yes"  → request UAC, re-launch elevated with --do-install [--is-update]
+       · "No"   → close UI silently
+
+  4. Elevated re-launch skips straight to InstallerApp, which runs the steps
+     and ends with a completion (or failure) dialog.
+
+Install behaviour
+─────────────────
+  New installation
+    • Download BetterIt.exe from latest release
+    • Save to  C:\\Program Files\\BetterIt\\BetterIt.exe
+    • Create startup shortcut  shell:startup → BetterIt.lnk
+
+  Update
+    • Download latest BetterIt.exe
+    • Stop any running BetterIt.exe process
+    • Delete old  C:\\Program Files\\BetterIt\\BetterIt.exe
+    • Write new one in its place
+    • Verify / recreate startup shortcut if missing
 """
 
-# ── stdlib ────────────────────────────────────────────────────────────────────
+# ── stdlib ─────────────────────────────────────────────────────────────────
 import ctypes
 import json
 import os
@@ -36,7 +52,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# ── tkinter ───────────────────────────────────────────────────────────────────
+# ── tkinter ────────────────────────────────────────────────────────────────
 import tkinter as tk
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -66,17 +82,17 @@ def _asset(rel_bundle: str, rel_project: str) -> Path:
     return _ROOT / rel_project
 
 
-ASSET_LOGO     = _asset("BetterIt-Installer.png",          "installer/BetterIt-Installer.png")
-FONT_COMFORTAA = _asset("Comfortaa-VariableFont_wght.ttf",  "fonts/Comfortaa/Comfortaa-VariableFont_wght.ttf")
-FONT_PLAYWRITE = _asset("PlaywriteUSModern.ttf",             "fonts/Playwrite_US_Modern/PlaywriteUSModern.ttf")
+ASSET_LOGO     = _asset("BetterIt-Installer.png",         "installer/BetterIt-Installer.png")
+FONT_COMFORTAA = _asset("Comfortaa-VariableFont_wght.ttf", "fonts/Comfortaa/Comfortaa-VariableFont_wght.ttf")
+FONT_PLAYWRITE = _asset("PlaywriteUSModern.ttf",            "fonts/Playwrite_US_Modern/PlaywriteUSModern.ttf")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 2.  Constants
 # ══════════════════════════════════════════════════════════════════════════════
 
-REPO_OWNER    = "KavimugilRajasekar"
-REPO_NAME     = "BetterIt"
-API_URL       = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest"
+REPO_OWNER = "KavimugilRajasekar"
+REPO_NAME  = "BetterIt"
+API_URL    = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest"
 
 INSTALL_DIR   = Path("C:\\Program Files\\BetterIt")
 INSTALLED_EXE = INSTALL_DIR / "BetterIt.exe"
@@ -88,14 +104,14 @@ SHORTCUT_PATH = STARTUP_DIR / "BetterIt.lnk"
 TEMP_DIR      = Path(tempfile.gettempdir()) / "BetterItInstaller"
 TEMP_EXE      = TEMP_DIR / "BetterIt.exe"
 
-_API_HEADERS  = {
+_API_HEADERS = {
     "User-Agent": "BetterIt-Installer",
     "Accept":     "application/vnd.github+json",
 }
 
-# Sentinels passed to the re-launched elevated process
-_FLAG_DO_INSTALL  = "--do-install"
-_FLAG_IS_UPDATE   = "--is-update"      # present when upgrading, absent for fresh install
+# Sentinels for the elevated re-launch
+_FLAG_DO_INSTALL = "--do-install"
+_FLAG_IS_UPDATE  = "--is-update"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 3.  Version helpers
@@ -103,8 +119,8 @@ _FLAG_IS_UPDATE   = "--is-update"      # present when upgrading, absent for fres
 
 def _read_installed_version() -> str:
     """
-    Run  BetterIt.exe --version  and parse the output.
-    Returns a version string like "0.1.0", or "" if not installed / fails.
+    Run BetterIt.exe --version and return a version string like "0.1.0".
+    Returns "" when the exe is absent or the call fails.
     """
     if not INSTALLED_EXE.exists():
         return ""
@@ -113,9 +129,7 @@ def _read_installed_version() -> str:
             [str(INSTALLED_EXE), "--version"],
             capture_output=True, text=True, timeout=8,
         )
-        # Expected stdout:  "BetterIt 0.1.0"
         out = (result.stdout or result.stderr or "").strip()
-        # Grab last whitespace-separated token that looks like a version
         for token in reversed(out.split()):
             clean = token.lstrip("vV")
             if clean and clean[0].isdigit():
@@ -126,10 +140,7 @@ def _read_installed_version() -> str:
 
 
 def _fetch_latest_release() -> dict:
-    """
-    Fetch the latest GitHub release metadata.
-    Returns the parsed JSON dict, or {} on any error.
-    """
+    """Fetch latest GitHub release metadata; returns {} on any error."""
     try:
         req = urllib.request.Request(API_URL, headers=_API_HEADERS)
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -150,12 +161,11 @@ def _normalise_ver(v: str) -> tuple:
 
 
 def _is_newer(latest: str, installed: str) -> bool:
-    """True when latest > installed."""
     return _normalise_ver(latest) > _normalise_ver(installed)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 4.  Admin elevation helpers
+# 4.  Admin elevation
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _is_admin() -> bool:
@@ -167,27 +177,29 @@ def _is_admin() -> bool:
 
 def _elevate_and_install(is_update: bool = False) -> None:
     """
-    Re-launch this script with UAC elevation, passing --do-install (and
-    optionally --is-update) so the elevated copy jumps to InstallerApp.
+    Re-launch this script with UAC elevation.
+    Passes --do-install (and --is-update when upgrading) to the elevated copy.
     """
-    script = os.path.abspath(sys.argv[0])
     extra_flags = [_FLAG_DO_INSTALL]
     if is_update:
         extra_flags.append(_FLAG_IS_UPDATE)
 
-    extra  = " ".join(
+    # Carry through any user-supplied args that are NOT our sentinels
+    passthrough = " ".join(
         f'"{a}"' for a in sys.argv[1:]
         if a not in (_FLAG_DO_INSTALL, _FLAG_IS_UPDATE)
     )
     sentinel = " ".join(extra_flags)
-    params = f'"{script}" {extra} {sentinel}'.strip()
+    combined = f"{passthrough} {sentinel}".strip()
 
     if getattr(sys, "frozen", False):
+        # Running as a compiled exe
         ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.argv[0],
-            f'{extra} {sentinel}'.strip(), None, 1,
+            None, "runas", sys.argv[0], combined, None, 1,
         )
     else:
+        # Running as a plain .py script
+        params = f'"{os.path.abspath(sys.argv[0])}" {combined}'
         ctypes.windll.shell32.ShellExecuteW(
             None, "runas", sys.executable, params, None, 1,
         )
@@ -195,7 +207,7 @@ def _elevate_and_install(is_update: bool = False) -> None:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 5.  Theme  — matches src/aiwriter/theme.py
+# 5.  Theme
 # ══════════════════════════════════════════════════════════════════════════════
 
 BG           = "#f2fff2"
@@ -291,7 +303,6 @@ class TitleBar(tk.Frame):
         self._root   = root_win
         self._drag_x = self._drag_y = 0
 
-        # Logo thumbnail
         self._thumb = None
         if ASSET_LOGO.exists():
             try:
@@ -415,28 +426,26 @@ class StepRow(tk.Frame):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 11. PromptApp  — shown BEFORE elevation, handles both New Install & Update
+# 11. PromptApp  — shown BEFORE elevation
 # ══════════════════════════════════════════════════════════════════════════════
 
 class PromptApp(tk.Tk):
     """
-    Shows the user what is about to happen and asks for confirmation.
-    No admin rights needed at this point.
+    Informs the user about what will happen and asks for confirmation.
+    No admin rights needed yet.
 
-    Cases:
-      • is_new_install=True   → "Install Better It" prompt
-      • is_new_install=False  → "Update Available" prompt with version diff
+    Clicking "Yes" sets confirmed=True then destroys the window.
+    Clicking "No"  destroys the window without setting the flag.
     """
 
     W = 520
-    H = 380   # grows slightly for update (version row added)
 
     def __init__(self, is_new_install: bool,
                  installed_ver: str, latest_tag: str):
         super().__init__()
-        self._is_new    = is_new_install
-        self._inst_ver  = installed_ver
-        self._latest    = latest_tag
+        self._is_new   = is_new_install
+        self._inst_ver = installed_ver
+        self._latest   = latest_tag
         self._confirmed = False
 
         self.title("Better It — Installer")
@@ -444,7 +453,6 @@ class PromptApp(tk.Tk):
         self.configure(bg=BG)
         self.overrideredirect(True)
 
-        # icon
         self._logo_img = None
         if ASSET_LOGO.exists():
             try:
@@ -455,7 +463,7 @@ class PromptApp(tk.Tk):
 
         self.update_idletasks()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        h = self.H if is_new_install else self.H + 50
+        h = 380 if is_new_install else 430
         self.geometry(f"{self.W}x{h}+{(sw - self.W) // 2}+{(sh - h) // 2}")
 
         self._build()
@@ -464,23 +472,21 @@ class PromptApp(tk.Tk):
     def confirmed(self) -> bool:
         return self._confirmed
 
+    # ── layout ────────────────────────────────────────────────────────────
+
     def _build(self):
-        # Outer border
         outer = tk.Frame(self, bg=BORDER, padx=3, pady=3)
         outer.pack(fill=tk.BOTH, expand=True)
 
         inner = tk.Frame(outer, bg=BG)
         inner.pack(fill=tk.BOTH, expand=True)
 
-        # Title bar
         title_text = (
             "Better It  ·  New Installation"
             if self._is_new else
             "Better It  ·  Update Available"
         )
         TitleBar(inner, self, title=title_text).pack(fill=tk.X)
-
-        # Accent rule
         tk.Frame(inner, bg=ACCENT, height=3).pack(fill=tk.X, padx=18)
 
         # ── Body card ─────────────────────────────────────────────────────
@@ -488,7 +494,6 @@ class PromptApp(tk.Tk):
                         highlightbackground=BORDER, highlightthickness=2)
         card.pack(fill=tk.X, padx=18, pady=(16, 0))
 
-        # Logo + headline row
         row = tk.Frame(card, bg=BG_CARD)
         row.pack(fill=tk.X, padx=20, pady=(18, 8))
 
@@ -515,10 +520,10 @@ class PromptApp(tk.Tk):
 
         tk.Label(txt, text=headline, bg=BG_CARD, fg=TEXT_DARK,
                  font=(F_BODY, 12, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(txt, text=subline,  bg=BG_CARD, fg=TEXT_MID,
+        tk.Label(txt, text=subline, bg=BG_CARD, fg=TEXT_MID,
                  font=(F_BODY, 9), anchor="w").pack(anchor="w", pady=(4, 0))
 
-        # Version info row (update case: installed → latest; install case: latest)
+        # Version row
         ver_frame = tk.Frame(card, bg=BG_STEP,
                              highlightbackground=ACCENT_LIGHT,
                              highlightthickness=1)
@@ -530,33 +535,31 @@ class PromptApp(tk.Tk):
         note.pack(fill=tk.X, padx=20, pady=(12, 0))
         tk.Label(
             note,
-            text="⚠  Administrator permission will be requested to install.",
+            text="⚠  Administrator permission will be requested to proceed.",
             bg=BG, fg=TEXT_DIM, font=(F_BODY, 8), anchor="w",
         ).pack(anchor="w")
 
-        # ── Buttons ───────────────────────────────────────────────────────
+        # ── Buttons: No / Yes ─────────────────────────────────────────────
         btn_row = tk.Frame(inner, bg=BG)
         btn_row.pack(pady=(14, 20))
 
-        cancel = _make_secondary_btn(btn_row, "   Cancel   ")
-        cancel.pack(side=tk.LEFT, padx=(0, 12))
-        cancel.bind("<Button-1>", lambda _: self.destroy())
+        no_btn = _make_secondary_btn(btn_row, "   No   ")
+        no_btn.pack(side=tk.LEFT, padx=(0, 12))
+        no_btn.bind("<Button-1>", lambda _: self.destroy())
 
-        action_text = "   Install Now   " if self._is_new else "   Update Now   "
-        action = _make_btn(btn_row, action_text,
-                           bg=ACCENT, fg=TEXT_WHITE, hover_bg=ACCENT_HOVER)
-        action.pack(side=tk.LEFT)
-        action.bind("<Button-1>", self._on_confirm)
+        action_text = "   Yes, Install   " if self._is_new else "   Yes, Update   "
+        yes_btn = _make_btn(btn_row, action_text,
+                            bg=ACCENT, fg=TEXT_WHITE, hover_bg=ACCENT_HOVER)
+        yes_btn.pack(side=tk.LEFT)
+        yes_btn.bind("<Button-1>", self._on_confirm)
 
     def _build_version_row(self, parent):
         row = tk.Frame(parent, bg=BG_STEP)
         row.pack(fill=tk.X, padx=18, pady=10)
 
         if self._is_new:
-            # Just show the version being installed
             self._ver_pill(row, "Version", self._latest or "—", ACCENT)
         else:
-            # Show installed → latest diff
             self._ver_pill(row, "Installed", self._inst_ver or "—", TEXT_DIM)
             tk.Label(row, text="  →  ", bg=BG_STEP, fg=TEXT_DIM,
                      font=(F_BODY, 11, "bold")).pack(side=tk.LEFT)
@@ -582,11 +585,10 @@ class PromptApp(tk.Tk):
 
 class InstallerApp(tk.Tk):
 
-    # Step labels are set dynamically based on is_update in __init__
     STEPS_FRESH = [
         "Checking for latest release",
         "Downloading BetterIt.exe",
-        "Stopping any existing BetterIt process",
+        "Preparing installation directory",
         "Installing to C:\\Program Files\\BetterIt",
         "Adding to Windows Startup",
         "Launching BetterIt",
@@ -594,7 +596,7 @@ class InstallerApp(tk.Tk):
     STEPS_UPDATE = [
         "Checking for latest release",
         "Downloading BetterIt.exe",
-        "Stopping BetterIt process",
+        "Stopping existing BetterIt process",
         "Removing old version & installing new",
         "Verifying Windows Startup shortcut",
         "Launching BetterIt",
@@ -604,11 +606,12 @@ class InstallerApp(tk.Tk):
         super().__init__()
         self._is_update = is_update
         self.STEPS = self.STEPS_UPDATE if is_update else self.STEPS_FRESH
-        super().__init__()
+
         self.title("BetterIt Installer")
         self.resizable(False, False)
         self.configure(bg=BG)
         self.overrideredirect(True)
+
         self._icon_img = None
         if ASSET_LOGO.exists():
             try:
@@ -626,7 +629,7 @@ class InstallerApp(tk.Tk):
         self._build_steps()
         self.after(300, self._start_install)
 
-    # ── UI ────────────────────────────────────────────────────────────────────
+    # ── UI ────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
         outer = tk.Frame(self, bg=BORDER, padx=3, pady=3)
@@ -637,10 +640,9 @@ class InstallerApp(tk.Tk):
         self._inner = inner
 
         TitleBar(inner, self, title="Better It  ·  Installing…").pack(fill=tk.X)
-
         tk.Frame(inner, bg=ACCENT, height=3).pack(fill=tk.X, padx=18)
 
-        # ── Hero card ─────────────────────────────────────────────────────
+        # Hero card
         hero = tk.Frame(inner, bg=BG_HERO,
                         highlightbackground=BORDER, highlightthickness=2)
         hero.pack(fill=tk.X, padx=18, pady=(14, 0))
@@ -677,9 +679,8 @@ class InstallerApp(tk.Tk):
                  bg=BG_HERO, fg=ACCENT,
                  font=(F_BODY, 8, "bold"), anchor="w").pack(anchor="w", pady=(4, 0))
 
-        # ── Progress ──────────────────────────────────────────────────────
+        # Progress
         tk.Frame(inner, bg=BG, height=12).pack()
-
         self._progress = GradientBar(inner, width=WIN_W - 40)
         self._progress.pack(padx=20)
 
@@ -690,14 +691,14 @@ class InstallerApp(tk.Tk):
         )
         self._status_lbl.pack(anchor="w", padx=22, pady=(5, 10))
 
-        # ── Steps card ────────────────────────────────────────────────────
+        # Steps card
         self._steps_outer = tk.Frame(
             inner, bg=BG_CARD,
             highlightbackground=BORDER, highlightthickness=2,
         )
         self._steps_outer.pack(fill=tk.X, padx=18, pady=(0, 14))
 
-        # ── Info area ─────────────────────────────────────────────────────
+        # Info label
         self._info_var = tk.StringVar(value="")
         self._info_lbl = tk.Label(
             inner, textvariable=self._info_var,
@@ -715,7 +716,7 @@ class InstallerApp(tk.Tk):
                          height=1).pack(fill=tk.X, padx=16)
             self._step_widgets.append(row)
 
-    # ── thread-safe helpers ───────────────────────────────────────────────────
+    # ── thread-safe helpers ───────────────────────────────────────────────
 
     def _ui(self, fn):
         self.after(0, fn)
@@ -724,15 +725,15 @@ class InstallerApp(tk.Tk):
         self._ui(lambda: self._step_widgets[idx].set_state(state))
 
     def _set_status(self, msg: str, color: str = TEXT_DIM):
-        self._ui(lambda: (
-            self._status_var.set(msg),
-            self._status_lbl.config(fg=color),
-        ))
+        def _apply():
+            self._status_var.set(msg)
+            self._status_lbl.config(fg=color)
+        self._ui(_apply)
 
     def _set_progress(self, pct: float):
         self._ui(lambda: self._progress.set(pct))
 
-    # ── install thread ────────────────────────────────────────────────────────
+    # ── install thread ────────────────────────────────────────────────────
 
     def _start_install(self):
         self._progress.start_indeterminate()
@@ -758,8 +759,7 @@ class InstallerApp(tk.Tk):
                 release = json.loads(r.read().decode())
         except urllib.error.URLError as exc:
             reason = str(exc.reason) if hasattr(exc, "reason") else str(exc)
-            if "Name or service not known" in reason or isinstance(
-                    getattr(exc, "reason", None), socket.gaierror):
+            if isinstance(getattr(exc, "reason", None), socket.gaierror):
                 raise _InstallerError(
                     "No internet connection.",
                     "Could not reach GitHub. Check your network and try again.",
@@ -852,10 +852,7 @@ class InstallerApp(tk.Tk):
                                 f"{done_mb:.1f} / {total_mb:.1f} MB"
                             )
         except urllib.error.URLError as exc:
-            raise _InstallerError(
-                "Download failed.",
-                f"Network error:\n{exc}",
-            ) from exc
+            raise _InstallerError("Download failed.", f"Network error:\n{exc}") from exc
         except (TimeoutError, socket.timeout) as exc:
             raise _InstallerError(
                 "Download timed out.",
@@ -868,8 +865,7 @@ class InstallerApp(tk.Tk):
             ) from exc
 
         if not TEMP_EXE.exists() or TEMP_EXE.stat().st_size == 0:
-            raise _InstallerError("Download incomplete.",
-                                   "BetterIt.exe appears to be empty.")
+            raise _InstallerError("Download incomplete.", "BetterIt.exe appears to be empty.")
 
         if file_size > 0 and TEMP_EXE.stat().st_size < file_size * 0.95:
             raise _InstallerError(
@@ -881,17 +877,33 @@ class InstallerApp(tk.Tk):
         self._set_step(1, STEP_DONE)
         self._set_progress(70)
 
-        # ── Step 2 · stop running process ─────────────────────────────────
+        # ── Step 2 · stop running process (update) / prepare dir (fresh) ────
         self._set_step(2, STEP_RUNNING)
-        self._set_status("Stopping BetterIt process…")
 
-        try:
-            subprocess.run(["taskkill", "/F", "/IM", "BetterIt.exe"],
-                           capture_output=True, timeout=10)
-        except (subprocess.TimeoutExpired, FileNotFoundError):
-            pass
+        if self._is_update:
+            # Must kill the running process so Windows releases the file lock
+            # before we overwrite BetterIt.exe.  The new exe re-launches itself
+            # at the end (point c), so no user disruption is permanent.
+            self._set_status("Stopping existing BetterIt process…")
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", "BetterIt.exe"],
+                    capture_output=True, timeout=10,
+                )
+            except (subprocess.TimeoutExpired, FileNotFoundError):
+                pass
+            time.sleep(0.5)
+        else:
+            # Fresh install — nothing is running yet; just ensure the directory exists.
+            self._set_status("Preparing installation directory…")
+            try:
+                INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+            except PermissionError as exc:
+                raise _InstallerError(
+                    "Permission denied creating install directory.",
+                    f"Could not create {INSTALL_DIR}:\n{exc}",
+                ) from exc
 
-        time.sleep(0.5)
         self._set_step(2, STEP_DONE)
         self._set_progress(78)
 
@@ -917,11 +929,11 @@ class InstallerApp(tk.Tk):
                     f"Could not replace BetterIt.exe:\n{exc}",
                 ) from exc
         else:
-            # FRESH INSTALL: create directory tree and copy exe
+            # FRESH INSTALL: create directory and copy exe
+            # Note: we do NOT remove the entire directory so that
+            # BetterIt-Installer.exe (placed there by the PS1 script) is preserved.
             self._set_status("Installing to C:\\Program Files\\BetterIt…")
             try:
-                if INSTALL_DIR.exists():
-                    shutil.rmtree(INSTALL_DIR, ignore_errors=True)
                 INSTALL_DIR.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(TEMP_EXE, INSTALLED_EXE)
             except PermissionError as exc:
@@ -948,7 +960,7 @@ class InstallerApp(tk.Tk):
         self._set_step(4, STEP_RUNNING)
 
         if self._is_update:
-            # UPDATE: verify shortcut exists; recreate only if missing
+            # UPDATE: verify shortcut; recreate only if missing
             self._set_status("Verifying Windows Startup shortcut…")
             try:
                 STARTUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -1010,22 +1022,30 @@ class InstallerApp(tk.Tk):
         self._set_step(5, STEP_RUNNING)
         self._set_status("Launching BetterIt…")
 
+        # BetterIt.exe manages its own single-instance lifecycle — it closes
+        # any previously running copy and starts fresh.  We just fire it and
+        # let it handle the rest (spec point c).
         try:
-            subprocess.Popen([str(INSTALLED_EXE)], cwd=str(INSTALL_DIR))
+            subprocess.Popen(
+                [str(INSTALLED_EXE)],
+                cwd=str(INSTALL_DIR),
+                # Detach completely so the installer closing doesn't affect it
+                creationflags=0x00000008,  # DETACHED_PROCESS
+            )
         except OSError as exc:
             raise _InstallerError(
                 "Could not launch BetterIt.",
                 f"Failed to start {INSTALLED_EXE}:\n{exc}",
             ) from exc
 
-        time.sleep(0.7)
+        time.sleep(0.5)
         self._set_step(5, STEP_DONE)
         self._set_progress(100)
 
         file_ver = _get_file_version(str(INSTALLED_EXE)) or version
         self._on_success(file_ver, version, str(INSTALLED_EXE))
 
-    # ── completion screens ────────────────────────────────────────────────────
+    # ── completion screens ────────────────────────────────────────────────
 
     def _on_success(self, file_ver: str, release_ver: str, location: str):
         def _draw():
@@ -1110,7 +1130,6 @@ class _InstallerError(Exception):
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _ver_banner() -> str:
-    """Build the version string shown in the InstallerApp hero card."""
     lt = _latest_tag_cache
     iv = _installed_ver_cache
     if iv and lt:
@@ -1140,7 +1159,6 @@ def _create_shortcut(target, shortcut_path, working_dir="",
 
 
 def _get_file_version(exe_path: str) -> str:
-    """Read FileVersion from a PE via --version CLI (consistent with check)."""
     try:
         result = subprocess.run(
             [exe_path, "--version"],
@@ -1160,19 +1178,20 @@ def _get_file_version(exe_path: str) -> str:
 # 15. Entry point
 # ══════════════════════════════════════════════════════════════════════════════
 
+# Module-level caches shared between the check phase and InstallerApp
+_latest_tag_cache    = ""
+_installed_ver_cache = ""
+
 if __name__ == "__main__":
 
     # ── Elevated re-launch: skip straight to installation ─────────────────
     if _FLAG_DO_INSTALL in sys.argv:
-        # Restore caches so _ver_banner() works inside InstallerApp
-        _latest_tag_cache   = ""   # InstallerApp re-fetches in Step 0 anyway
-        _installed_ver_cache = ""
         _is_update = _FLAG_IS_UPDATE in sys.argv
         app = InstallerApp(is_update=_is_update)
         app.mainloop()
         sys.exit(0)
 
-    # ── Normal (non-elevated) run: check first ────────────────────────────
+    # ── Normal (non-elevated) run: check versions ─────────────────────────
     print("Better It Installer — checking…")
 
     installed_ver = _read_installed_version()
@@ -1180,22 +1199,23 @@ if __name__ == "__main__":
     latest_tag    = (release_data.get("tag_name") or
                      release_data.get("name") or "").strip()
 
-    # Module-level caches consumed by _ver_banner() inside InstallerApp
+    # Populate caches so _ver_banner() works inside InstallerApp
     _latest_tag_cache    = latest_tag
     _installed_ver_cache = installed_ver
 
     # ── Decision ──────────────────────────────────────────────────────────
-    is_new_install = not bool(installed_ver)
+    is_new_install = not INSTALLED_EXE.exists()          # exe absent → fresh install
     needs_update   = (
-        bool(installed_ver) and bool(latest_tag) and
-        _is_newer(latest_tag, installed_ver)
+        INSTALLED_EXE.exists()
+        and bool(latest_tag)
+        and (not installed_ver or _is_newer(latest_tag, installed_ver))
     )
 
     if not is_new_install and not needs_update:
+        # Up to date
         if installed_ver:
-            print(f"Better It {installed_ver} is already up to date.")
+            print(f"Better It {installed_ver} is already up to date. Nothing to do.")
         else:
-            # exe not found AND release fetch failed
             print("Better It is not installed and the latest release could not be fetched.")
             print("Check your internet connection and try again.")
         sys.exit(0)
@@ -1209,9 +1229,10 @@ if __name__ == "__main__":
     prompt.mainloop()
 
     if not prompt.confirmed:
-        print("Installation cancelled.")
+        # User clicked "No"
+        print("Installation cancelled by user.")
         sys.exit(0)
 
-    # ── User confirmed → request admin and re-launch ──────────────────────
+    # ── User clicked "Yes" → request admin and re-launch ──────────────────
     print("Requesting administrator permission…")
     _elevate_and_install(is_update=needs_update)
