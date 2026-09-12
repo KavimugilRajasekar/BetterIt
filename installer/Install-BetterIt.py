@@ -307,14 +307,18 @@ class TitleBar(tk.Frame):
         if ASSET_LOGO.exists():
             try:
                 self._thumb = tk.PhotoImage(file=str(ASSET_LOGO)).subsample(3, 3)
-                tk.Label(self, image=self._thumb, bg=BG).pack(side=tk.LEFT, padx=(14, 6))
+                lbl_logo = tk.Label(self, image=self._thumb, bg=BG)
+                lbl_logo.pack(side=tk.LEFT, padx=(14, 6))
+                self._bind_drag(lbl_logo)
             except Exception:
                 pass
 
-        tk.Label(
+        lbl_title = tk.Label(
             self, text=title, bg=BG, fg=TEXT_DARK,
             font=(F_DISPLAY, 11), anchor="w",
-        ).pack(side=tk.LEFT, padx=(4, 0))
+        )
+        lbl_title.pack(side=tk.LEFT, padx=(4, 0))
+        self._bind_drag(lbl_title)
 
         close = tk.Label(self, text=" × ", bg=BG, fg=TEXT_MID,
                          font=(F_BODY, 13, "bold"), cursor="hand2")
@@ -323,16 +327,23 @@ class TitleBar(tk.Frame):
         close.bind("<Enter>",    lambda _: close.config(fg=TEXT_WHITE, bg=TEXT_RED))
         close.bind("<Leave>",    lambda _: close.config(fg=TEXT_MID,   bg=BG))
 
+        # Bind drag to the frame itself (catches clicks on empty areas)
         self.bind("<ButtonPress-1>", self._drag_start)
         self.bind("<B1-Motion>",     self._drag_move)
 
+    def _bind_drag(self, widget: tk.Widget):
+        """Propagate drag bindings to child widgets so the whole bar is draggable."""
+        widget.bind("<ButtonPress-1>", self._drag_start)
+        widget.bind("<B1-Motion>",     self._drag_move)
+
     def _drag_start(self, e):
-        self._drag_x, self._drag_y = e.x, e.y
+        self._drag_x, self._drag_y = e.x_root - self._root.winfo_x(), \
+                                     e.y_root - self._root.winfo_y()
 
     def _drag_move(self, e):
         self._root.geometry(
-            f"+{self._root.winfo_x() + e.x - self._drag_x}"
-            f"+{self._root.winfo_y() + e.y - self._drag_y}"
+            f"+{e.x_root - self._drag_x}"
+            f"+{e.y_root - self._drag_y}"
         )
 
 
@@ -452,6 +463,7 @@ class PromptApp(tk.Tk):
         self.resizable(False, False)
         self.configure(bg=BG)
         self.overrideredirect(True)
+        self.attributes("-topmost", True)   # always above other windows
 
         self._logo_img = None
         if ASSET_LOGO.exists():
@@ -611,6 +623,7 @@ class InstallerApp(tk.Tk):
         self.resizable(False, False)
         self.configure(bg=BG)
         self.overrideredirect(True)
+        self.attributes("-topmost", True)   # always above other windows
 
         self._icon_img = None
         if ASSET_LOGO.exists():
