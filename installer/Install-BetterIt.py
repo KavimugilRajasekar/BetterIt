@@ -52,6 +52,40 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# ── Tcl/Tk path fix (MUST happen before tkinter is imported) ───────────────
+# When PyInstaller re-launches the exe with UAC elevation the working directory
+# becomes C:\WINDOWS\system32, so the Tcl interpreter cannot locate init.tcl
+# via relative paths.  We resolve the bundled paths and set the env vars so
+# Tcl finds them regardless of the current working directory.
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    _mei = Path(sys._MEIPASS)
+
+    def _find_init_tcl(base: Path) -> Path | None:
+        """Return the directory that contains init.tcl, searching one level deep."""
+        if (base / "init.tcl").exists():
+            return base
+        for sub in base.iterdir() if base.exists() else []:
+            if sub.is_dir() and (sub / "init.tcl").exists():
+                return sub
+        return None
+
+    def _find_tk_tcl(base: Path) -> Path | None:
+        """Return the directory that contains tk.tcl, searching one level deep."""
+        if (base / "tk.tcl").exists():
+            return base
+        for sub in base.iterdir() if base.exists() else []:
+            if sub.is_dir() and (sub / "tk.tcl").exists():
+                return sub
+        return None
+
+    _tcl_found = _find_init_tcl(_mei / "tcl")
+    _tk_found  = _find_tk_tcl(_mei / "tk")
+
+    if _tcl_found:
+        os.environ["TCL_LIBRARY"] = str(_tcl_found)
+    if _tk_found:
+        os.environ["TK_LIBRARY"]  = str(_tk_found)
+
 # ── tkinter ────────────────────────────────────────────────────────────────
 import tkinter as tk
 
