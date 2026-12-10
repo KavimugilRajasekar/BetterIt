@@ -130,7 +130,7 @@ function ConvertTo-VerParts([string]$v) {
 
 function Test-VersionGreater([string]$Left, [string]$Right) {
     # Returns $true when version Left is strictly greater than version Right.
-    # NOTE: params must not be named $A/$B with locals $a/$b — PowerShell
+    # NOTE: params must not be named $A/$B with locals $a/$b - PowerShell
     # variables are case-insensitive, and a [string]-typed param would
     # silently coerce the returned version array to a single string.
     if (-not $Left -or -not $Right) { return $false }
