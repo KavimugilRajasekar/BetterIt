@@ -5,12 +5,12 @@ a = Analysis(
     ['run.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('assets', 'assets'), ('fonts', 'fonts'), ('src/aiwriter/tags.json', 'src/aiwriter'), ('src/aiwriter/config.json', 'src/aiwriter')],
+    datas=[('assets', 'assets'), ('src/aiwriter/tags.json', 'src/aiwriter')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['PyQt5', 'PyQt5-Qt5', 'PyQt5_sip'],
     noarchive=False,
     optimize=0,
 )
@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets\\pencil.png'],
+    icon=['assets/pencil.png'],
 )

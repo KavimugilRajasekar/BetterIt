@@ -31,9 +31,7 @@ def build_executable():
     # We bundle assets, fonts, and the default config files
     datas = [
         ("assets", "assets"),
-        ("fonts", "fonts"),
         ("src/aiwriter/tags.json", "src/aiwriter"),
-        ("src/aiwriter/config.json", "src/aiwriter"),
     ]
 
     for source, dest in datas:

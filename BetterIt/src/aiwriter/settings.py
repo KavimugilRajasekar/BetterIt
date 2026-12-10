@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import math
 from pathlib import Path
-from . import get_resource_path
+from . import get_resource_path, __version__
 from typing import Any, Optional
 
 from PySide6.QtCore import (
@@ -1983,7 +1983,7 @@ class AboutPage(QWidget):
         hr.addWidget(hb); hl.addLayout(hr)
         ht = QLabel("Select any text on screen, tap a shortcut, transform your words.")
         ht.setObjectName("SubLabel"); ht.setWordWrap(True); hl.addWidget(ht)
-        hv = QLabel("BetterIt v1.2  •  OpenRouter  •  PySide6")
+        hv = QLabel(f"BetterIt v{__version__}  •  OpenRouter  •  PySide6")
         hv.setObjectName("AboutVersion"); hl.addWidget(hv)
         cl.addWidget(hero)
 

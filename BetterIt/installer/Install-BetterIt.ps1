@@ -1,0 +1,451 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    BetterIt installer - installs and updates BetterIt.exe from GitHub Releases.
+
+.DESCRIPTION
+    Flow
+    ----
+    1. Show the source repository (https://github.com/KavimugilRajasekar/BetterIt)
+       and ask the user to confirm they obtained this script from there.
+
+    2. Fetch the latest release from GitHub
+       (https://github.com/KavimugilRajasekar/BetterIt/releases/latest).
+
+    3. If BetterIt.exe is already installed (C:\BetterIt\BetterIt.exe):
+         a. Read the installed version via  --version.
+         b. Compare it with the latest release tag.
+         c. Install only if an update is required.
+
+    4. Install BetterIt.exe to  C:\BetterIt\BetterIt.exe  together with
+       user documentation (README.txt, HOW-IT-WORKS.txt).
+
+    5. Create the startup shortcut:
+       C:\Users\{UserName}\AppData\Roaming\Microsoft\Windows\Start Menu\
+       Programs\Startup\BetterIt.lnk
+
+.NOTES
+    GitHub  : https://github.com/KavimugilRajasekar/BetterIt
+    Releases: https://github.com/KavimugilRajasekar/BetterIt/releases
+    Requires administrator privileges (self-elevates if needed,
+    because the install directory C:\BetterIt is under the drive root).
+#>
+
+$ErrorActionPreference = "Stop"
+
+# -----------------------------------------------------------------------------
+# Constants
+# -----------------------------------------------------------------------------
+
+$RepoOwner = "KavimugilRajasekar"
+$RepoName  = "BetterIt"
+
+$RepoUrl       = "https://github.com/$RepoOwner/$RepoName"
+$ReleasesUrl   = "https://github.com/$RepoOwner/$RepoName/releases"
+$LatestApiUrl  = "https://api.github.com/repos/$RepoOwner/$RepoName/releases/latest"
+
+$InstallDir  = "C:\BetterIt"
+$TargetExe   = Join-Path $InstallDir "BetterIt.exe"
+$VersionFile = Join-Path $InstallDir "version.txt"
+
+$StartupDir    = [Environment]::GetFolderPath("Startup")
+$StartupLnk    = Join-Path $StartupDir "BetterIt.lnk"
+
+$TempDir = Join-Path $env:TEMP "BetterItSetup"
+
+$ApiHeaders = @{
+    "User-Agent" = "BetterIt-Installer"
+    "Accept"     = "application/vnd.github+json"
+}
+
+# -----------------------------------------------------------------------------
+# Self-elevation (re-launch as Administrator if needed)
+# -----------------------------------------------------------------------------
+
+$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal       = New-Object Security.Principal.WindowsPrincipal($currentIdentity)
+
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "  Requesting administrator privileges..." -ForegroundColor Cyan
+
+    # When run via "irm ... | iex" there is no script file on disk,
+    # so download the script to a temp file and elevate that instead.
+    $elevatePath = $PSCommandPath
+    if (-not $elevatePath) {
+        $rawUrl    = "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/BetterIt/installer/Install-BetterIt.ps1"
+        $elevatePath = Join-Path $env:TEMP "Install-BetterIt.ps1"
+        $ProgressPreference = "SilentlyContinue"
+        Invoke-WebRequest -Uri $rawUrl -OutFile $elevatePath -UseBasicParsing
+        $ProgressPreference = "Continue"
+    }
+
+    Start-Process -FilePath "powershell.exe" `
+        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$elevatePath`"" `
+        -Verb RunAs
+    exit
+}
+
+# -----------------------------------------------------------------------------
+# Helpers
+# -----------------------------------------------------------------------------
+
+function New-Shortcut {
+    param(
+        [string]$TargetPath,
+        [string]$ShortcutPath,
+        [string]$WorkingDirectory = "",
+        [string]$Description      = ""
+    )
+    $wsh      = New-Object -ComObject WScript.Shell
+    $shortcut = $wsh.CreateShortcut($ShortcutPath)
+    $shortcut.TargetPath       = $TargetPath
+    $shortcut.WorkingDirectory = $WorkingDirectory
+    $shortcut.Description      = $Description
+    $shortcut.WindowStyle      = 1
+    $shortcut.IconLocation     = "$TargetExe,0"
+    $shortcut.Save()
+}
+
+function Invoke-Download {
+    param([string]$Uri, [string]$OutFile)
+    $ProgressPreference = "SilentlyContinue"
+    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers $ApiHeaders -UseBasicParsing
+    $ProgressPreference = "Continue"
+    if (-not (Test-Path $OutFile)) {
+        throw "Download failed - file not found after transfer: $OutFile"
+    }
+    if ((Get-Item $OutFile).Length -le 0) {
+        throw "Download failed - file is empty: $OutFile"
+    }
+}
+
+function ConvertTo-VerParts([string]$v) {
+    # "v1.0.3-beta" -> @(1, 0, 3)
+    $core = (($v -replace "^[vV]", "") -split "-")[0]
+    return ($core -split "\." | ForEach-Object {
+        $n = 0
+        if ([int]::TryParse($_, [ref]$n)) { $n } else { 0 }
+    })
+}
+
+function Test-VersionGreater([string]$Left, [string]$Right) {
+    # Returns $true when version Left is strictly greater than version Right.
+    # NOTE: params must not be named $A/$B with locals $a/$b — PowerShell
+    # variables are case-insensitive, and a [string]-typed param would
+    # silently coerce the returned version array to a single string.
+    if (-not $Left -or -not $Right) { return $false }
+    $leftParts  = @(ConvertTo-VerParts $Left)
+    $rightParts = @(ConvertTo-VerParts $Right)
+    $len = [Math]::Max($leftParts.Count, $rightParts.Count)
+    for ($i = 0; $i -lt $len; $i++) {
+        $x = if ($i -lt $leftParts.Count)  { $leftParts[$i] }  else { 0 }
+        $y = if ($i -lt $rightParts.Count) { $rightParts[$i] } else { 0 }
+        if ($x -gt $y) { return $true }
+        if ($x -lt $y) { return $false }
+    }
+    return $false
+}
+
+function Get-InstalledVersion {
+    # Read the installed version, preferring the exe's --version output
+    # and falling back to version.txt.
+    if (Test-Path $TargetExe) {
+        try {
+            $verOutput = & $TargetExe "--version" 2>&1
+            foreach ($token in ($verOutput -split "\s+")) {
+                $clean = $token -replace "^[vV]", ""
+                if ($clean -match "^\d+(\.\d+)+") { return $Matches[0] }
+            }
+        } catch { }
+    }
+    if (Test-Path $VersionFile) {
+        try {
+            $v = (Get-Content $VersionFile -Raw).Trim() -replace "^[vV]", ""
+            if ($v -match "^\d+(\.\d+)+") { return $Matches[0] }
+        } catch { }
+    }
+    return ""
+}
+
+function Write-Documentation {
+    # Writes the user-facing documentation into the install directory.
+    $readme = @"
+BETTER IT
+=========
+
+Version : see version.txt
+Repo    : $RepoUrl
+Releases: $ReleasesUrl
+
+WHAT IS THIS?
+------------
+A system-wide writing assistant for Windows. Select text in ANY
+application, press Ctrl+Space, and a floating window opens with an
+improved version of your text. Click Replace to paste it back.
+
+FILES IN THIS FOLDER
+-------------------
+BetterIt.exe        The application. Runs in the background with a
+                    tray icon. Right-click the tray icon to quit.
+version.txt         The currently installed version.
+README.txt          This file.
+HOW-IT-WORKS.txt    How the application works, end to end.
+
+WHERE IS MY DATA STORED?
+-----------------------
+Your settings, tags and API keys live in:
+
+    %APPDATA%\BetterIt\
+
+That folder is never touched by updates. Uninstalling the app means
+deleting BOTH C:\BetterIt and %APPDATA%\BetterIt.
+
+UNINSTALL
+---------
+1. Quit BetterIt (tray icon -> Quit).
+2. Delete the folder C:\BetterIt.
+3. Delete the startup shortcut:
+   %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk
+4. (Optional) delete %APPDATA%\BetterIt to remove your settings.
+
+UPDATES
+-------
+Re-run the install command from the repository README at any time.
+The script detects the installed version and only downloads when a
+newer release exists.
+"@
+
+    $howItWorks = @"
+HOW BETTER IT WORKS
+===================
+
+1. TRIGGER
+   BetterIt runs silently in the background and listens for the
+   global hotkey  Ctrl+Space.
+
+2. EXTRACTION
+   When the hotkey fires, BetterIt simulates Ctrl+C to copy the text
+   currently selected in the active window.
+
+3. PROCESSING
+   The captured text is sent to the configured LLM (via OpenRouter)
+   together with the active transformation prompt (grammar, tone,
+   format, ...).
+
+4. PRESENTATION
+   The improved text appears in an always-on-top floating window for
+   review.
+
+5. INTEGRATION
+   Clicking Replace puts the improved text on the clipboard and
+   simulates Ctrl+V, so the text lands back in the original
+   application. Press Esc to dismiss the window instead.
+
+CONFIGURATION
+-------------
+Press Ctrl+Space, then open Settings (gear icon) to configure:
+   - API key (stored in %APPDATA%\BetterIt\config.json)
+   - Model selection
+   - Tags / transformation presets
+   - Hotkey behaviour
+"@
+
+    Set-Content -Path (Join-Path $InstallDir "README.txt") `
+                -Value $readme -Encoding UTF8
+    Set-Content -Path (Join-Path $InstallDir "HOW-IT-WORKS.txt") `
+                -Value $howItWorks -Encoding UTF8
+}
+
+# -----------------------------------------------------------------------------
+# Main
+# -----------------------------------------------------------------------------
+
+try {
+    Clear-Host
+    Write-Host ""
+    Write-Host "  BetterIt Installer" -ForegroundColor Cyan
+    Write-Host "  ---------------------------------------------" -ForegroundColor DarkGray
+    Write-Host ""
+
+    # -- Step 1: Confirmation ---------------------------------------------
+    Write-Host "  This script installs/updates BetterIt on your system." -ForegroundColor White
+    Write-Host ""
+    Write-Host "  Source repository:" -ForegroundColor Gray
+    Write-Host "  $RepoUrl" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  Make sure you downloaded this script from the official" -ForegroundColor Gray
+    Write-Host "  repository above (see the README for the install command)." -ForegroundColor Gray
+    Write-Host ""
+
+    $answer = Read-Host "  Did you get this script from the official repository? (Y/N)"
+    if ($answer -notmatch "^[Yy]") {
+        Write-Host ""
+        Write-Host "  Aborted. Please get the script from:" -ForegroundColor Yellow
+        Write-Host "  $RepoUrl" -ForegroundColor Cyan
+        Write-Host ""
+        exit 0
+    }
+
+    # -- Step 2: Fetch latest release from GitHub --------------------------
+    Write-Host ""
+    Write-Host "  > Fetching the latest release from GitHub..." -ForegroundColor Gray
+
+    $release = Invoke-RestMethod -Uri $LatestApiUrl -Headers $ApiHeaders -Method Get
+
+    if (-not $release -or -not $release.tag_name) {
+        throw "Could not retrieve the latest release. Check your internet connection."
+    }
+
+    $latestTag = ($release.tag_name -replace "^[vV]", "").Trim()
+    $latestVer = $latestTag
+
+    # Find the BetterIt.exe asset in the release
+    $asset = $release.assets |
+        Where-Object { $_.name -ieq "BetterIt.exe" } |
+        Select-Object -First 1
+
+    if (-not $asset) {
+        $asset = $release.assets |
+            Where-Object { $_.name -imatch "^BetterIt.*\.exe$" -and $_.name -inotmatch "installer" } |
+            Select-Object -First 1
+    }
+
+    if (-not $asset) {
+        $assetNames = ($release.assets | ForEach-Object { $_.name }) -join ", "
+        throw "BetterIt.exe was not found in the latest release ($latestTag). Assets: $assetNames"
+    }
+
+    $downloadUrl = $asset.browser_download_url
+    Write-Host "  [OK] Latest release: v$latestVer ($($asset.name))" -ForegroundColor Green
+    Write-Host "       $ReleasesUrl" -ForegroundColor DarkGray
+
+    # -- Step 3: Version check (update only when required) -----------------
+    $installedVer = Get-InstalledVersion
+
+    if ($installedVer) {
+        Write-Host ""
+        Write-Host "  Installed version : v$installedVer" -ForegroundColor White
+        Write-Host "  Latest release     : v$latestVer" -ForegroundColor White
+
+        if (-not (Test-VersionGreater $latestVer $installedVer)) {
+            Write-Host ""
+            Write-Host "  BetterIt is already up to date. Nothing to install." -ForegroundColor Green
+            Write-Host ""
+            $run = Read-Host "  Launch BetterIt anyway? (Y/N)"
+            if ($run -match "^[Yy]") {
+                Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
+            }
+            Write-Host ""
+            exit 0
+        }
+
+        Write-Host ""
+        Write-Host "  A newer version is available. Updating..." -ForegroundColor Cyan
+
+        # Stop a running instance so the exe file is not locked
+        $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
+        if ($proc) {
+            Write-Host "  > Stopping the running BetterIt..." -ForegroundColor Gray
+            Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        }
+    }
+    else {
+        Write-Host ""
+        Write-Host "  BetterIt is not installed yet. Proceeding with a fresh install..." -ForegroundColor Yellow
+    }
+
+    # -- Step 4: Install to C:\BetterIt -----------------------------------
+    Write-Host ""
+    Write-Host "  > Creating $InstallDir ..." -ForegroundColor Gray
+    if (-not (Test-Path $InstallDir)) {
+        New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    }
+
+    Write-Host "  > Downloading $($asset.name) (v$latestVer) ..." -ForegroundColor Gray
+
+    if (Test-Path $TempDir) {
+        Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+
+    $tempExe = Join-Path $TempDir "BetterIt.exe"
+    Invoke-Download -Uri $downloadUrl -OutFile $tempExe
+
+    Write-Host "  [OK] Downloaded successfully." -ForegroundColor Green
+
+    Write-Host "  > Installing to $TargetExe ..." -ForegroundColor Gray
+    Copy-Item -Path $tempExe -Destination $TargetExe -Force
+
+    if (-not (Test-Path $TargetExe)) {
+        throw "BetterIt.exe could not be placed in $InstallDir."
+    }
+    Write-Host "  [OK] BetterIt.exe installed (v$latestVer)." -ForegroundColor Green
+
+    # Record the installed version
+    Set-Content -Path $VersionFile -Value $latestVer -Encoding ASCII
+
+    # Documentation for the user
+    Write-Host "  > Writing user documentation..." -ForegroundColor Gray
+    Write-Documentation
+    Write-Host "  [OK] Documentation written (README.txt, HOW-IT-WORKS.txt)." -ForegroundColor Green
+
+    # Cleanup temp
+    Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    # -- Step 5: Startup shortcut -----------------------------------------
+    Write-Host "  > Creating startup shortcut..." -ForegroundColor Gray
+    Write-Host "        $StartupLnk" -ForegroundColor DarkGray
+
+    if (-not (Test-Path $StartupDir)) {
+        New-Item -ItemType Directory -Path $StartupDir -Force | Out-Null
+    }
+
+    # Remove any stale shortcuts from previous layouts
+    Remove-Item (Join-Path $StartupDir "BetterIt-Installer.lnk") -Force -ErrorAction SilentlyContinue
+
+    New-Shortcut `
+        -TargetPath       $TargetExe `
+        -ShortcutPath     $StartupLnk `
+        -WorkingDirectory $InstallDir `
+        -Description      "BetterIt - system-wide writing assistant"
+
+    if (-not (Test-Path $StartupLnk)) {
+        throw "Startup shortcut could not be created at: $StartupLnk"
+    }
+    Write-Host "  [OK] BetterIt will start automatically with Windows." -ForegroundColor Green
+
+    # -- Step 6: Finish ----------------------------------------------------
+    Write-Host ""
+    Write-Host "  Installation complete." -ForegroundColor Green
+    Write-Host "  Version  : v$latestVer" -ForegroundColor White
+    Write-Host "  Location : $TargetExe" -ForegroundColor White
+    Write-Host "  Data     : %APPDATA%\BetterIt" -ForegroundColor White
+    Write-Host ""
+
+    $run = Read-Host "  Start BetterIt now? (Y/N)"
+    if ($run -match "^[Yy]") {
+        Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
+        Write-Host ""
+        Write-Host "  BetterIt is running. Press Ctrl+Space anywhere to use it." -ForegroundColor Cyan
+    }
+    Write-Host ""
+    exit 0
+}
+catch {
+    $ProgressPreference = "Continue"
+    Clear-Host
+
+    Write-Host ""
+    Write-Host "  BetterIt Installation Failed" -ForegroundColor Red
+    Write-Host "  ---------------------------------------------" -ForegroundColor DarkGray
+    Write-Host ""
+    Write-Host "  $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "  Please check your internet connection and try again." -ForegroundColor Gray
+    Write-Host "  Script source: $RepoUrl" -ForegroundColor Gray
+    Write-Host ""
+
+    Read-Host "  Press Enter to close"
+    exit 1
+}

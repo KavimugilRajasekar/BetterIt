@@ -796,12 +796,12 @@ class FloatingWindow(QWidget):
 def load_fonts() -> None:
     """Load BetterIt's bundled fonts without requiring system installation."""
     font_files = [
-        get_resource_path("fonts/Comfortaa/Comfortaa-VariableFont_wght.ttf"),
-        get_resource_path("fonts/Playwrite_US_Modern/PlaywriteUSModern.ttf"),
+        get_resource_path("assets/fonts/Comfortaa/Comfortaa-VariableFont_wght.ttf"),
+        get_resource_path("assets/fonts/Playwrite_US_Modern/PlaywriteUSModern.ttf"),
     ]
 
-    comfortaa_static = get_resource_path("fonts/Comfortaa/static/Comfortaa-Regular.ttf")
-    playwrite_static = get_resource_path("fonts/Playwrite_US_Modern/static/PlaywriteUSModern-Regular.ttf")
+    comfortaa_static = get_resource_path("assets/fonts/Comfortaa/static/Comfortaa-Regular.ttf")
+    playwrite_static = get_resource_path("assets/fonts/Playwrite_US_Modern/static/PlaywriteUSModern-Regular.ttf")
 
     if os.path.exists(font_files[0]):
         QFontDatabase.addApplicationFont(font_files[0])
