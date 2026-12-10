@@ -72,7 +72,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     # so download the script to a temp file and elevate that instead.
     $elevatePath = $PSCommandPath
     if (-not $elevatePath) {
-        $rawUrl    = "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/installer/Install-BetterIt.ps1"
+        $rawUrl    = "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/BetterIt/installer/Install-BetterIt.ps1"
         $elevatePath = Join-Path $env:TEMP "Install-BetterIt.ps1"
         $ProgressPreference = "SilentlyContinue"
         Invoke-WebRequest -Uri $rawUrl -OutFile $elevatePath -UseBasicParsing

@@ -15,7 +15,7 @@ Better It can be installed directly from the latest GitHub release using PowerSh
 Open **PowerShell as Administrator** and run:
 
 ```powershell
-irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/installer/Install-BetterIt.ps1" | iex
+irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
 ```
 
 The script will first ask you to confirm that you obtained it from the official repository:
@@ -122,7 +122,7 @@ Some applications, particularly certain Electron-based applications, may ignore 
 Make sure PowerShell is running as **Administrator** and run the installation command again:
 
 ```powershell
-irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/installer/Install-BetterIt.ps1" | iex
+irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
 ```
 
 ## Development
@@ -131,7 +131,7 @@ If you want to develop or modify Better It from source, clone the repository and
 
 ```powershell
 git clone https://github.com/KavimugilRajasekar/BetterIt.git
-cd BetterIt
+cd BetterIt\BetterIt
 
 python -m venv .venv
 .venv\Scripts\activate
