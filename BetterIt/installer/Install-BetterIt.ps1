@@ -107,16 +107,77 @@ function New-Shortcut {
 }
 
 function Invoke-Download {
-    param([string]$Uri, [string]$OutFile)
+    param(
+        [string]$Uri,
+        [string]$OutFile,
+        [string]$Label = "Downloading"
+    )
+
     $ProgressPreference = "SilentlyContinue"
-    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers $ApiHeaders -UseBasicParsing
-    $ProgressPreference = "Continue"
+
+    # Expected size via HEAD request (best effort)
+    $totalBytes = 0
+    try {
+        $head = Invoke-WebRequest -Uri $Uri -Method Head -Headers $ApiHeaders -UseBasicParsing
+        $hdr = $head.Headers["Content-Length"]
+        if ($hdr) { $totalBytes = [long]($hdr | Select-Object -First 1) }
+    } catch { }
+
+    # Download asynchronously while we animate
+    $client = New-Object System.Net.WebClient
+    $client.Headers.Add("User-Agent", "BetterIt-Installer")
+    $client.Proxy = [System.Net.WebRequest]::GetSystemWebProxy()
+    $client.Proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials
+    $task = $client.DownloadFileTaskAsync([Uri]$Uri, $OutFile)
+
+    $spinner = @("|", "/", "-", "\")
+    $frame   = 0
+    $lastPct = -1
+
+    while (-not $task.IsCompleted) {
+        $downloaded = 0
+        try {
+            $fi = Get-Item $OutFile -ErrorAction SilentlyContinue
+            if ($fi) { $downloaded = $fi.Length }
+        } catch { }
+
+        $dlMB   = [math]::Round($downloaded / 1MB, 1)
+        $line   = ""
+
+        if ($totalBytes -gt 0) {
+            $pct    = [int]($downloaded / $totalBytes * 100)
+            if ($pct -gt 100) { $pct = 100 }
+            $totMB  = [math]::Round($totalBytes / 1MB, 1)
+            $filled = [int]([math]::Floor($pct / 4))
+            $bar    = ("#" * $filled) + ("-" * (25 - $filled))
+            $line   = "  $($spinner[$frame % 4]) [${bar}] ${pct}%  ${dlMB} / ${totMB} MB"
+            $lastPct = $pct
+        }
+        else {
+            $line = "  $($spinner[$frame % 4]) ${Label} ... ${dlMB} MB"
+        }
+
+        # Pad to a fixed width so shorter lines overwrite cleanly
+        if ($line.Length -lt 70) { $line = $line.PadRight(70) }
+        Write-Host "`r$line" -NoNewline
+
+        $frame++
+        Start-Sleep -Milliseconds 150
+    }
+
+    Write-Host "`r$(" " * 70)`r" -NoNewline
+
     if (-not (Test-Path $OutFile)) {
         throw "Download failed - file not found after transfer: $OutFile"
     }
-    if ((Get-Item $OutFile).Length -le 0) {
+    $size = (Get-Item $OutFile).Length
+    if ($size -le 0) {
         throw "Download failed - file is empty: $OutFile"
     }
+
+    $sizeMB = [math]::Round($size / 1MB, 1)
+    Write-Host ("  [OK] $Label complete - ${sizeMB} MB") -ForegroundColor Green
+    return $true
 }
 
 function ConvertTo-VerParts([string]$v) {
@@ -362,7 +423,7 @@ try {
         New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     }
 
-    Write-Host "  > Downloading $($asset.name) (v$latestVer) ..." -ForegroundColor Gray
+    Write-Host "  > Preparing download..." -ForegroundColor Gray
 
     if (Test-Path $TempDir) {
         Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -370,9 +431,7 @@ try {
     New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 
     $tempExe = Join-Path $TempDir "BetterIt.exe"
-    Invoke-Download -Uri $downloadUrl -OutFile $tempExe
-
-    Write-Host "  [OK] Downloaded successfully." -ForegroundColor Green
+    Invoke-Download -Uri $downloadUrl -OutFile $tempExe -Label "Downloading BetterIt.exe (v$latestVer)"
 
     Write-Host "  > Installing to $TargetExe ..." -ForegroundColor Gray
     Copy-Item -Path $tempExe -Destination $TargetExe -Force
