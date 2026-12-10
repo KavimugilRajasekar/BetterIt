@@ -128,15 +128,18 @@ function ConvertTo-VerParts([string]$v) {
     })
 }
 
-function Test-VersionGreater([string]$A, [string]$B) {
-    # Returns $true when version A is strictly greater than version B.
-    if (-not $A -or -not $B) { return $false }
-    $a = ConvertTo-VerParts $A
-    $b = ConvertTo-VerParts $B
-    $len = [Math]::Max($a.Count, $b.Count)
+function Test-VersionGreater([string]$Left, [string]$Right) {
+    # Returns $true when version Left is strictly greater than version Right.
+    # NOTE: params must not be named $A/$B with locals $a/$b — PowerShell
+    # variables are case-insensitive, and a [string]-typed param would
+    # silently coerce the returned version array to a single string.
+    if (-not $Left -or -not $Right) { return $false }
+    $leftParts  = @(ConvertTo-VerParts $Left)
+    $rightParts = @(ConvertTo-VerParts $Right)
+    $len = [Math]::Max($leftParts.Count, $rightParts.Count)
     for ($i = 0; $i -lt $len; $i++) {
-        $x = if ($i -lt $a.Count) { $a[$i] } else { 0 }
-        $y = if ($i -lt $b.Count) { $b[$i] } else { 0 }
+        $x = if ($i -lt $leftParts.Count)  { $leftParts[$i] }  else { 0 }
+        $y = if ($i -lt $rightParts.Count) { $rightParts[$i] } else { 0 }
         if ($x -gt $y) { return $true }
         if ($x -lt $y) { return $false }
     }
