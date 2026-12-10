@@ -33,7 +33,6 @@ def build_executable():
         ("assets", "assets"),
         ("fonts", "fonts"),
         ("src/aiwriter/tags.json", "src/aiwriter"),
-        ("src/aiwriter/config.json", "src/aiwriter"),
     ]
 
     for source, dest in datas:
