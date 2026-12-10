@@ -1,169 +1,159 @@
-# Better It
+# BetterIt — Source & Architecture Guide
 
-A system-wide writing assistant for Windows. Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
+This directory contains the **source of the Better It application**.
+For the user-facing overview (what the app does, installation, usage), see the
+**[root README](../README.md)** first — this document is about how the source
+is organized and how it works.
 
-## Demo
-
-<video src="public/demo.mp4" controls width="600"></video>
-
-## Installation
-
-### Windows
-
-Better It can be installed directly from the latest GitHub release using PowerShell.
-
-Open **PowerShell as Administrator** and run:
-
-```powershell
-irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
-```
-
-The script will first ask you to confirm that you obtained it from the official repository:
-
-> <https://github.com/KavimugilRajasekar/BetterIt>
-
-The installer will then automatically:
-
-* Fetch the latest Better It release from [GitHub Releases](https://github.com/KavimugilRajasekar/BetterIt/releases).
-* Check the installed version (if any) against the latest release and **install only when an update is required**.
-* Install the latest `BetterIt.exe` to `C:\BetterIt\BetterIt.exe`.
-* Write user documentation (`README.txt`, `HOW-IT-WORKS.txt`) next to the executable.
-* Create a startup shortcut at `C:\Users\{UserName}\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk` so Better It starts with Windows.
-* Offer to start Better It immediately.
-* Display the installed version after installation.
-
-Once installation is complete, Better It will run in the background. Re-running the same command at any time performs an update check and only downloads when a newer release exists.
-
-Press **Ctrl+Space** at any time to open the Better It configuration window.
-
-> **Note:** The PowerShell terminal must be opened as **Administrator** because Better It is installed under `C:\BetterIt`.
-
-### Uninstall
-
-1. Quit Better It (right-click the tray icon → **Quit**).
-2. Delete the folder `C:\BetterIt`.
-3. Delete the startup shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk`.
-4. Optionally delete `%APPDATA%\BetterIt` to remove your settings, tags, and API keys.
-
-## Configuration
-
-Better It provides configuration through its application window.
-
-Press:
+## Directory Structure
 
 ```text
-Ctrl + Space
+BetterIt/
+├── run.py                 # Entry point: version flag, single-instance guard, launches the app
+├── pyproject.toml         # Package metadata (name: aiwriter, version), dependencies
+├── BetterIt.spec          # PyInstaller build recipe (used to produce BetterIt.exe)
+├── build_exe.py           # One-command build wrapper around PyInstaller
+│
+├── src/aiwriter/          # The application package
+│   ├── __init__.py        #    __version__ + get_resource_path() (dev / frozen-resource resolver)
+│   ├── app.py             #    Orchestrator: tray icon, hotkey wiring, LLM worker thread, paste-back
+│   ├── window.py          #    Floating correction window (UI) + bundled font loading
+│   ├── settings.py        #    Settings / Tag Manager window (key spaces, models, tags)
+│   ├── theme.py           #    Central QSS stylesheet (mint/green BetterIt aesthetic)
+│   ├── hotkey.py          #    Global Ctrl+Space listener (keyboard library)
+│   ├── clipboard.py       #    Simulated copy/paste (Ctrl+C / Ctrl+V) via Windows APIs
+│   ├── llm.py             #    OpenRouter API client + rewrite prompt construction
+│   ├── tag_store.py       #    Persistence: tags, config, key spaces in %APPDATA%\BetterIt
+│   ├── single_instance.py #    Named-mutex guard so only one BetterIt runs at a time
+│   └── tags.json          #    Default transformation tags bundled into the exe
+│
+├── assets/                # Icons + fonts (bundled into the exe)
+│   ├── *.png              #    App icon, tray/settings icons, flow diagram image
+│   └── fonts/             #    Comfortaa + Playwrite US Modern (OFL licensed)
+│
+├── installer/
+│   └── Install-BetterIt.ps1   # User-facing install/update script (see root README)
+│
+└── public/                # Repo documentation media
+    ├── demo.mp4           #    Demo video embedded in the root README
+    └── flow_doc.png       #    Pipeline diagram embedded in the root README
 ```
 
-to open the Better It configuration.
+## How the Source Works
 
-You can configure options such as the API settings, model, and hotkey from the application.
+### 1. Entry point — `run.py`
 
-## Usage
+* `--version` prints the version straight from `pyproject.toml`.
+* Puts `src/` on the Python path, enforces a single instance, then calls
+  `aiwriter.app:main`.
+* The same file is what PyInstaller freezes, so `BetterIt.exe` and
+  `python run.py` behave identically.
 
-1. Select text in any application.
-2. Press **Ctrl+Space**.
-3. Click **Correct Grammar**.
-4. Review the corrected text.
-5. Click **Replace** to paste the improved text back into the original application.
-6. Press **Esc** to dismiss the window.
+### 2. Orchestrator — `app.py`
 
-## Application Pipeline
+* Creates the Qt application, system tray icon, and right-click menu.
+* Owns the end-to-end loop:
+  hotkey fired → `window.show_for_text(...)` → user picks a tag →
+  `GrammarWorker` (a `QThread`) calls `llm.transform_text` off the UI thread →
+  result returned to the floating window → **Replace** triggers the paste-back.
 
-![Application Flow](public/flow_doc.png)
+### 3. Capture & replace — `clipboard.py` + `hotkey.py`
 
-The application operates in a linear pipeline:
+* `hotkey.py` registers the global `Ctrl+Space` listener.
+* `clipboard.py` simulates `Ctrl+C` to extract the selection, and `Ctrl+V`
+  to put the improved text back into the previously active window.
 
-1. **Trigger:** The system monitors for the `Ctrl+Space` hotkey.
+### 4. The AI call — `llm.py`
 
-2. **Extraction:** Upon trigger, Better It simulates a `Ctrl+C` command to capture the currently selected text from the active window.
+* Talks to OpenRouter's chat-completions endpoint.
+* The active key space supplies the API key and model
+  (see `tag_store.get_active_api_key()`).
+* Wraps failures in `GrammarError` so the UI can show a friendly message.
 
-3. **Processing:** The captured text is transmitted to the configured LLM API with a grammar-correction prompt.
+### 5. UI — `window.py`, `settings.py`, `theme.py`
 
-4. **Presentation:** The resulting text is rendered in an always-on-top floating window for user review.
+* `window.py` — the always-on-top floating correction window; also loads the
+  bundled fonts (`assets/fonts/...`) at startup.
+* `settings.py` — the Tag Manager: key spaces, API keys, model lists,
+  transformation tags, about screen.
+* `theme.py` — the shared QSS theme so every widget follows the same design.
 
-5. **Integration:** Upon clicking **Replace**, Better It sets the system clipboard to the corrected text and simulates `Ctrl+V` to insert it into the original application.
+### 6. Persistence — `tag_store.py`
 
-## Known Limitations
+All user data lives in **`%APPDATA%\BetterIt\`** (never inside the repo or
+the exe):
 
-* Certain applications that block programmatic clipboard access may not work.
-* Switching active windows between triggering Better It and replacing the text can cause the paste to land in the wrong application.
-* Centering is optimized for single-monitor setups.
-* Responses are not streamed; the UI waits for the full API response.
-* Windows only.
+| File | Contents |
+| --- | --- |
+| `config.json` | settings, key spaces (incl. API keys), selected model |
+| `tags.json` | user-defined transformation tags |
 
-## Future Roadmap
+`src/aiwriter/tags.json` only provides the defaults bundled into fresh
+installs.
 
-* Live text synchronization.
-* Additional actions such as **Formal**, **Casual**, **Shorten**, and **Expand**.
-* Local LLM integration via Ollama.
-* OS accessibility and UI Automation for direct replacement.
-* Theme toggles.
-* Cross-platform support for macOS and Linux.
+### 7. Single instance — `single_instance.py`
 
-## Troubleshooting
-
-### Hotkey not working
-
-Make sure Better It is running and check whether another application is already using `Ctrl+Space`.
-
-If necessary, run Better It with appropriate Windows permissions.
-
-### API Errors
-
-Verify your API configuration and make sure your computer has an active internet connection.
-
-### Paste failure
-
-Some applications, particularly certain Electron-based applications, may ignore simulated `Ctrl+V` operations.
-
-### Installation problems
-
-Make sure PowerShell is running as **Administrator** and run the installation command again:
-
-```powershell
-irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
-```
+A named Windows mutex ensures a second launch kills the old process (or
+exits), depending on launch mode — so you never end up with two hotkey
+listeners fighting.
 
 ## Development
 
-If you want to develop or modify Better It from source, clone the repository and create a Python virtual environment:
-
 ```powershell
-git clone https://github.com/KavimugilRajasekar/BetterIt.git
-cd BetterIt\BetterIt
+cd BetterIt                 # this directory
 
 python -m venv .venv
 .venv\Scripts\activate
 
 pip install -e .
-```
-
-If `pip install -e .` fails because of the `keyboard` library on Windows, run the terminal as Administrator.
-
-### Environment Configuration
-
-For development, copy the example environment file:
-
-```powershell
-copy .env.example .env
-```
-
-Edit `.env` and configure the required API settings.
-
-You may also modify options such as the model or hotkey depending on the current application configuration.
-
-### Running from Source
-
-```powershell
 python run.py
 ```
 
-The application runs in the background with a tray icon. To exit, right-click the tray icon and select **Quit**.
+If `pip install -e .` fails because of the `keyboard` library on Windows,
+run the terminal as Administrator.
 
-## Collaboration
+### Environment Configuration
 
-We welcome contributions. Please refer to the following files for more information:
+No `.env` file is required. API keys and models are managed inside the
+application (Tag Manager → Key Spaces) and stored in
+`%APPDATA%\BetterIt\config.json`. An `OPEN_ROUTER` environment variable
+works as a development fallback if you prefer shell-level configuration.
 
-* [Contributing Guidelines](CONTRIBUTING.md)
-* [Code of Conduct](CODE_OF_CONDUCT.md)
+### Running
+
+`python run.py` runs the app in the background with a tray icon.
+Right-click the tray icon and select **Quit** to stop it.
+
+## Building the Executable
+
+From this directory:
+
+```powershell
+pip install pyinstaller
+python build_exe.py
+```
+
+This produces a single-file `dist/BetterIt.exe` bundling:
+
+* `run.py` (entry point)
+* the whole `assets/` tree (icons + fonts)
+* `src/aiwriter/tags.json` (default tags)
+
+`BetterIt.spec` is the equivalent declarative recipe if you invoke
+PyInstaller directly:
+
+```powershell
+pyinstaller BetterIt.spec
+```
+
+Attach the resulting `BetterIt.exe` to a GitHub release tagged `v<version>`
+— the installer script (see the
+[root README](../README.md#installation)) pulls exactly that asset.
+
+## Releases
+
+1. Bump `version` in `pyproject.toml` **and** `__version__` in
+   `src/aiwriter/__init__.py` (the About screen reads `__version__`).
+2. Build the exe (above).
+3. Create a GitHub release tagged `v<version>` and attach `BetterIt.exe`.
+4. The install command in the root README picks it up automatically.

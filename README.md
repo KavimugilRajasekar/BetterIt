@@ -2,9 +2,12 @@
 
 A system-wide writing assistant for Windows. Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
 
+> Curious about how the source is designed, or want to build it yourself?
+> See the **[Source & Architecture Guide](BetterIt/README.md)** inside the [`BetterIt/`](BetterIt) directory.
+
 ## Demo
 
-<video src="public/demo.mp4" controls width="600"></video>
+<video src="BetterIt/public/demo.mp4" controls width="600"></video>
 
 ## Installation
 
@@ -70,7 +73,7 @@ You can configure options such as the API settings, model, and hotkey from the a
 
 ## Application Pipeline
 
-![Application Flow](public/flow_doc.png)
+![Application Flow](BetterIt/public/flow_doc.png)
 
 The application operates in a linear pipeline:
 
@@ -82,7 +85,10 @@ The application operates in a linear pipeline:
 
 4. **Presentation:** The resulting text is rendered in an always-on-top floating window for user review.
 
-5. **Integration:** Upon clicking **Replace**, Better It sets the system clipboard to the corrected text and simulates `Ctrl+V` to insert it into the original application.
+5. **Integration:** Upon clicking **Replace**, Better It sets the system clipboard to the corrected text and simulates `Ctrl+V` to insert it back into the original application.
+
+A deeper, module-by-module breakdown of this pipeline lives in the
+[Source & Architecture Guide](BetterIt/README.md#how-the-source-works).
 
 ## Known Limitations
 
@@ -127,7 +133,12 @@ irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt
 
 ## Development
 
-If you want to develop or modify Better It from source, clone the repository and create a Python virtual environment:
+Everything about developing, running, and building Better It from source is
+documented in the **[Source & Architecture Guide](BetterIt/README.md)** —
+directory structure, module responsibilities, data flow, and the build
+pipeline.
+
+Quick start:
 
 ```powershell
 git clone https://github.com/KavimugilRajasekar/BetterIt.git
@@ -137,25 +148,6 @@ python -m venv .venv
 .venv\Scripts\activate
 
 pip install -e .
-```
-
-If `pip install -e .` fails because of the `keyboard` library on Windows, run the terminal as Administrator.
-
-### Environment Configuration
-
-For development, copy the example environment file:
-
-```powershell
-copy .env.example .env
-```
-
-Edit `.env` and configure the required API settings.
-
-You may also modify options such as the model or hotkey depending on the current application configuration.
-
-### Running from Source
-
-```powershell
 python run.py
 ```
 
@@ -167,3 +159,19 @@ We welcome contributions. Please refer to the following files for more informati
 
 * [Contributing Guidelines](CONTRIBUTING.md)
 * [Code of Conduct](CODE_OF_CONDUCT.md)
+* [Source & Architecture Guide](BetterIt/README.md) — start here if you want to change code.
+
+## Project Documents
+
+| Document | Purpose |
+| --- | --- |
+| [Changelog](CHANGELOG.md) | Release history |
+| [Security Policy](SECURITY.md) | Reporting vulnerabilities, key-handling notes |
+| [Support Guide](SUPPORT.md) | Getting help, filing bugs, feature requests |
+| [License](LICENSE) | MIT |
+
+## License
+
+Released under the [MIT License](LICENSE). Bundled fonts are licensed
+separately under the SIL Open Font License (see
+[`BetterIt/assets/fonts/`](BetterIt/assets/fonts)).
