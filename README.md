@@ -18,23 +18,32 @@ Open **PowerShell as Administrator** and run:
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/installer/Install-BetterIt.ps1" | iex
 ```
 
-The installer will automatically:
+The script will first ask you to confirm that you obtained it from the official repository:
 
-* Fetch the latest Better It release from GitHub.
-* Download the latest `BetterIt.exe`.
-* Create `C:\Program Files\BetterIt`.
-* Remove the previous Better It installation if it already exists.
-* Install the latest `BetterIt.exe`.
-* Create a Windows startup shortcut.
-* Add Better It to `shell:startup`.
-* Start Better It automatically.
+> <https://github.com/KavimugilRajasekar/BetterIt>
+
+The installer will then automatically:
+
+* Fetch the latest Better It release from [GitHub Releases](https://github.com/KavimugilRajasekar/BetterIt/releases).
+* Check the installed version (if any) against the latest release and **install only when an update is required**.
+* Install the latest `BetterIt.exe` to `C:\BetterIt\BetterIt.exe`.
+* Write user documentation (`README.txt`, `HOW-IT-WORKS.txt`) next to the executable.
+* Create a startup shortcut at `C:\Users\{UserName}\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk` so Better It starts with Windows.
+* Offer to start Better It immediately.
 * Display the installed version after installation.
 
-Once installation is complete, Better It will run in the background.
+Once installation is complete, Better It will run in the background. Re-running the same command at any time performs an update check and only downloads when a newer release exists.
 
 Press **Ctrl+Space** at any time to open the Better It configuration window.
 
-> **Note:** The PowerShell terminal must be opened as **Administrator** because Better It is installed under `C:\Program Files`.
+> **Note:** The PowerShell terminal must be opened as **Administrator** because Better It is installed under `C:\BetterIt`.
+
+### Uninstall
+
+1. Quit Better It (right-click the tray icon → **Quit**).
+2. Delete the folder `C:\BetterIt`.
+3. Delete the startup shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk`.
+4. Optionally delete `%APPDATA%\BetterIt` to remove your settings, tags, and API keys.
 
 ## Configuration
 

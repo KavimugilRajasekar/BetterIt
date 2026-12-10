@@ -5,7 +5,7 @@ a = Analysis(
     ['run.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('assets', 'assets'), ('fonts', 'fonts'), ('src/aiwriter/tags.json', 'src/aiwriter')],
+    datas=[('assets', 'assets'), ('src/aiwriter/tags.json', 'src/aiwriter')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
