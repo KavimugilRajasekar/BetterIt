@@ -263,6 +263,13 @@ deleting BOTH C:\BetterIt and %APPDATA%\BetterIt.
 
 UNINSTALL
 ---------
+Easiest: run the uninstaller (see the repository README):
+
+    irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Uninstall-BetterIt.ps1" | iex
+
+It removes this folder, the startup shortcut and (if you agree)
+%APPDATA%\BetterIt. Manual steps:
+
 1. Quit BetterIt (tray icon -> Quit).
 2. Delete the folder C:\BetterIt.
 3. Delete the startup shortcut:

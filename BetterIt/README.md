@@ -32,7 +32,8 @@ BetterIt/
 │   └── fonts/             #    Comfortaa + Playwrite US Modern (OFL licensed)
 │
 ├── installer/
-│   └── Install-BetterIt.ps1   # User-facing install/update script (see root README)
+│   ├── Install-BetterIt.ps1   # User-facing install/update script (see root README)
+│   └── Uninstall-BetterIt.ps1 # Complete removal: app, shortcut, legacy, user data
 │
 └── public/                # Repo documentation media
     ├── demo.mp4           #    Demo video embedded in the root README

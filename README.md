@@ -43,6 +43,16 @@ Press **Ctrl+Space** at any time to open the Better It configuration window.
 
 ### Uninstall
 
+Run the uninstaller in PowerShell (as Administrator, or let it self-elevate):
+
+```powershell
+irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Uninstall-BetterIt.ps1" | iex
+```
+
+It removes everything: the running instance, `C:\BetterIt`, the startup shortcut, and any legacy `C:\Program Files\BetterIt` install. It asks separately before deleting your user data (`%APPDATA%\BetterIt` — settings, tags, and API keys), so you can keep those for a future reinstall.
+
+Manual alternative:
+
 1. Quit Better It (right-click the tray icon → **Quit**).
 2. Delete the folder `C:\BetterIt`.
 3. Delete the startup shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk`.
