@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     BetterIt installer - installs and updates BetterIt.exe from GitHub Releases.
