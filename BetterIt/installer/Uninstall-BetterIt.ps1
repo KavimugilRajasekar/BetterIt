@@ -71,7 +71,17 @@ try {
     if ($proc) {
         Write-Host "  > Stopping the running BetterIt..." -ForegroundColor Gray
         Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
+
+        # Wait up to 10 s for the process to fully exit before we try to delete the exe
+        $waited = 0
+        while ((Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue) -and $waited -lt 10) {
+            Start-Sleep -Seconds 1
+            $waited++
+        }
+
+        if (Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue) {
+            throw "BetterIt is still running and could not be stopped. Close it manually and try again."
+        }
         Write-Host "  [OK] Stopped." -ForegroundColor Green
     }
     else {
@@ -81,13 +91,24 @@ try {
     # -- 2. Remove the installation directory --------------------------------
     if (Test-Path $InstallDir) {
         Write-Host "  > Removing $InstallDir ..." -ForegroundColor Gray
+
+        # Remove individual files first so we get a clear error on the locked one
+        Get-ChildItem $InstallDir -Recurse -Force -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            ForEach-Object {
+                try { Remove-Item $_.FullName -Force -ErrorAction Stop }
+                catch {
+                    throw "Cannot remove '$($_.FullName)' - it is still in use. Close any application using it and try again."
+                }
+            }
+
+        # Remove the now-empty folder tree
         Remove-Item $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
-        if (-not (Test-Path $InstallDir)) {
-            Write-Host "  [OK] Removed." -ForegroundColor Green
+
+        if (Test-Path $InstallDir) {
+            throw "Could not fully remove $InstallDir. Close any application using it and try again."
         }
-        else {
-            throw "Could not fully remove $InstallDir (file in use?)."
-        }
+        Write-Host "  [OK] $InstallDir removed." -ForegroundColor Green
     }
     else {
         Write-Host "  > Install directory not present ($InstallDir)." -ForegroundColor Gray
@@ -110,12 +131,16 @@ try {
         if (Test-Path $d) {
             Write-Host "  > Removing legacy location $d ..." -ForegroundColor Gray
             try {
+                Get-ChildItem $d -Recurse -Force -ErrorAction SilentlyContinue |
+                    Sort-Object FullName -Descending |
+                    ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
                 Remove-Item $d -Recurse -Force -ErrorAction Stop
                 Write-Host "  [OK] Removed." -ForegroundColor Green
             }
             catch {
-                Write-Host "  [!] Could not remove $d - it needs an admin terminal." -ForegroundColor Yellow
-                Write-Host "      Delete it manually later:  Remove-Item '$d' -Recurse -Force" -ForegroundColor Yellow
+                Write-Host "  [!] Could not fully remove $d (may need an admin terminal)." -ForegroundColor Yellow
+                Write-Host "      Run as Administrator to remove it, or delete manually:" -ForegroundColor Yellow
+                Write-Host "      Remove-Item '$d' -Recurse -Force" -ForegroundColor DarkYellow
             }
         }
     }
