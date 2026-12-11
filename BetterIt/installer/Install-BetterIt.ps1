@@ -347,6 +347,8 @@ Press Ctrl+Space, then open Settings (gear icon) to configure:
 # Main
 # -----------------------------------------------------------------------------
 
+$installSuccess = $false
+
 try {
     Clear-Host
     Write-Host ""
@@ -365,12 +367,13 @@ try {
     Write-Host ""
 
     $answer = Read-Host "  Did you get this script from the official repository? (Y/N)"
-    if ($answer -notmatch "^[Yy]") {
+    if (-not $answer -or $answer -notmatch "^[Yy]") {
         Write-Host ""
         Write-Host "  Aborted. Please get the script from:" -ForegroundColor Yellow
         Write-Host "  $RepoUrl" -ForegroundColor Cyan
         Write-Host ""
-        exit 0
+        Read-Host "  Press Enter to continue"
+        return
     }
 
     # -- Step 2: Fetch latest release from GitHub --------------------------
@@ -426,7 +429,8 @@ try {
                 Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
             }
             Write-Host ""
-            exit 0
+            Read-Host "  Press Enter to continue"
+            return
         }
 
         Write-Host ""
@@ -442,12 +446,40 @@ try {
         Write-Host "  BetterIt is not installed yet. Proceeding with a fresh install..." -ForegroundColor Yellow
     }
 
-    # Stop a running instance so the exe file is not locked
-    $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
-    if ($proc) {
-        Write-Host "  > Stopping the running BetterIt..." -ForegroundColor Gray
-        Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
+    # Stop a running instance so the exe file is not locked.
+    # Uses the PID file (works for both BetterIt.exe and python run.py)
+    # and falls back to process-name matching.
+    $pidFile = Join-Path $env:LOCALAPPDATA "BetterIt\betterit.pid"
+
+    $stoppedViaFile = $false
+    if (Test-Path $pidFile) {
+        try {
+            $runningPid = [int](Get-Content $pidFile -Raw).Trim()
+            $runningProc = Get-Process -Id $runningPid -ErrorAction SilentlyContinue
+            if ($runningProc) {
+                Write-Host "  > Stopping BetterIt (PID $runningPid, '$($runningProc.ProcessName)')..." -ForegroundColor Gray
+                Stop-Process -Id $runningPid -Force -ErrorAction SilentlyContinue
+                $waited = 0
+                while ((Get-Process -Id $runningPid -ErrorAction SilentlyContinue) -and $waited -lt 10) {
+                    Start-Sleep -Milliseconds 500; $waited++
+                }
+                Write-Host "  [OK] Stopped." -ForegroundColor Green
+                $stoppedViaFile = $true
+            }
+        } catch { }
+    }
+
+    if (-not $stoppedViaFile) {
+        $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
+        if ($proc) {
+            Write-Host "  > Stopping BetterIt.exe..." -ForegroundColor Gray
+            Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
+            $waited = 0
+            while ((Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue) -and $waited -lt 10) {
+                Start-Sleep -Milliseconds 500; $waited++
+            }
+            Write-Host "  [OK] Stopped." -ForegroundColor Green
+        }
     }
 
     # -- Step 4: Install to the user profile -------------------------------
@@ -511,7 +543,7 @@ try {
     }
     Write-Host "  [OK] BetterIt will start automatically with Windows." -ForegroundColor Green
 
-    # -- Step 6: Finish ----------------------------------------------------
+    # -- Step 6: Finish ------------------------------------------------
     Write-Host ""
     Write-Host "  Installation complete." -ForegroundColor Green
     Write-Host "  Version  : v$latestVer" -ForegroundColor White
@@ -525,13 +557,11 @@ try {
         Write-Host ""
         Write-Host "  BetterIt is running. Press Ctrl+Space anywhere to use it." -ForegroundColor Cyan
     }
-    Write-Host ""
-    exit 0
+
+    $installSuccess = $true
 }
 catch {
     $ProgressPreference = "Continue"
-    Clear-Host
-
     Write-Host ""
     Write-Host "  BetterIt Installation Failed" -ForegroundColor Red
     Write-Host "  ---------------------------------------------" -ForegroundColor DarkGray
@@ -540,8 +570,9 @@ catch {
     Write-Host ""
     Write-Host "  Please check your internet connection and try again." -ForegroundColor Gray
     Write-Host "  Script source: $RepoUrl" -ForegroundColor Gray
+}
+finally {
     Write-Host ""
-
-    Read-Host "  Press Enter to close"
-    exit 1
+    Read-Host "  Press Enter to continue"
+    # Script ends here - the calling terminal stays open.
 }
