@@ -7,15 +7,18 @@
     Removes, in order:
 
     1. The running BetterIt process (if any).
-    2. The installation directory  C:\BetterIt  (exe, docs, version file).
+    2. The per-user installation directory
+       %LOCALAPPDATA%\Programs\BetterIt  (exe, docs, version file).
     3. The Windows startup shortcut  ...\Startup\BetterIt.lnk
        (plus any legacy  BetterIt-Installer.lnk  from older installs).
-    4. Legacy install location  C:\Program Files\BetterIt  (older builds).
+    4. Legacy install locations  C:\BetterIt  and
+       C:\Program Files\BetterIt  (older builds, best effort).
     5. The user data directory  %APPDATA%\BetterIt
        (settings, tags and API keys) - ASKED SEPARATELY, because this
        deletes the API keys the user configured.
 
-    The script self-elevates to Administrator when needed.
+    No administrator privileges required. Legacy system-level folders
+    that cannot be removed without elevation are reported instead.
 
 .NOTES
     GitHub: https://github.com/KavimugilRajasekar/BetterIt
@@ -30,40 +33,15 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl   = "https://github.com/KavimugilRajasekar/BetterIt"
 
-$InstallDir     = "C:\BetterIt"
-$LegacyDir      = Join-Path $env:ProgramFiles "BetterIt"
+$InstallDir     = Join-Path $env:LOCALAPPDATA "Programs\BetterIt"
 $UserDir        = Join-Path $env:APPDATA "BetterIt"
+
+# Legacy locations from older installers (v1.0.x)
+$LegacyDirs     = @("C:\BetterIt", (Join-Path $env:ProgramFiles "BetterIt"))
 
 $StartupDir     = [Environment]::GetFolderPath("Startup")
 $StartupLnk     = Join-Path $StartupDir "BetterIt.lnk"
 $LegacyLnk      = Join-Path $StartupDir "BetterIt-Installer.lnk"
-
-# -----------------------------------------------------------------------------
-# Self-elevation (re-launch as Administrator if needed)
-# -----------------------------------------------------------------------------
-
-$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal       = New-Object Security.Principal.WindowsPrincipal($currentIdentity)
-
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host "  Requesting administrator privileges..." -ForegroundColor Cyan
-
-    # When run via "irm ... | iex" there is no script file on disk,
-    # so download the script to a temp file and elevate that instead.
-    $elevatePath = $PSCommandPath
-    if (-not $elevatePath) {
-        $rawUrl     = "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Uninstall-BetterIt.ps1"
-        $elevatePath = Join-Path $env:TEMP "Uninstall-BetterIt.ps1"
-        $ProgressPreference = "SilentlyContinue"
-        Invoke-WebRequest -Uri $rawUrl -OutFile $elevatePath -UseBasicParsing
-        $ProgressPreference = "Continue"
-    }
-
-    Start-Process -FilePath "powershell.exe" `
-        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$elevatePath`"" `
-        -Verb RunAs
-    exit
-}
 
 # -----------------------------------------------------------------------------
 # Main
@@ -77,8 +55,9 @@ try {
     Write-Host ""
 
     # -- 0. Is there anything to remove? ------------------------------------
-    $installed = (Test-Path $InstallDir) -or (Test-Path $LegacyDir) -or
-                 (Test-Path $StartupLnk) -or (Test-Path $UserDir)
+    $installed = (Test-Path $InstallDir) -or (Test-Path $UserDir) -or
+                 (Test-Path $StartupLnk) -or (Test-Path $LegacyLnk)
+    foreach ($d in $LegacyDirs) { if (Test-Path $d) { $installed = $true } }
 
     if (-not $installed) {
         Write-Host "  BetterIt is not installed on this system. Nothing to do." -ForegroundColor Yellow
@@ -126,11 +105,19 @@ try {
         Write-Host "  [OK] Startup folder is clean." -ForegroundColor Green
     }
 
-    # -- 4. Remove legacy install location (older builds) --------------------
-    if (Test-Path $LegacyDir) {
-        Write-Host "  > Removing legacy location $LegacyDir ..." -ForegroundColor Gray
-        Remove-Item $LegacyDir -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Host "  [OK] Removed." -ForegroundColor Green
+    # -- 4. Remove legacy install locations (older builds, best effort) ------
+    foreach ($d in $LegacyDirs) {
+        if (Test-Path $d) {
+            Write-Host "  > Removing legacy location $d ..." -ForegroundColor Gray
+            try {
+                Remove-Item $d -Recurse -Force -ErrorAction Stop
+                Write-Host "  [OK] Removed." -ForegroundColor Green
+            }
+            catch {
+                Write-Host "  [!] Could not remove $d - it needs an admin terminal." -ForegroundColor Yellow
+                Write-Host "      Delete it manually later:  Remove-Item '$d' -Recurse -Force" -ForegroundColor Yellow
+            }
+        }
     }
 
     # -- 5. User data (settings, tags, API keys) - ask separately -------------

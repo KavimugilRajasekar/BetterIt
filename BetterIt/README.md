@@ -149,7 +149,8 @@ pyinstaller BetterIt.spec
 
 Attach the resulting `BetterIt.exe` to a GitHub release tagged `v<version>`
 — the installer script (see the
-[root README](../README.md#installation)) pulls exactly that asset.
+[root README](../README.md#installation)) pulls exactly that asset and
+installs it to `%LOCALAPPDATA%\Programs\BetterIt\` (no admin required).
 
 ## Releases
 

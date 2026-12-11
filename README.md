@@ -15,7 +15,7 @@ A system-wide writing assistant for Windows. Select text in any application, pre
 
 Better It can be installed directly from the latest GitHub release using PowerShell.
 
-Open **PowerShell as Administrator** and run:
+Open any **PowerShell** terminal (no administrator privileges needed) and run:
 
 ```powershell
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
@@ -29,7 +29,8 @@ The installer will then automatically:
 
 * Fetch the latest Better It release from [GitHub Releases](https://github.com/KavimugilRajasekar/BetterIt/releases).
 * Check the installed version (if any) against the latest release and **install only when an update is required**.
-* Install the latest `BetterIt.exe` to `C:\BetterIt\BetterIt.exe`.
+* Install the latest `BetterIt.exe` to `%LOCALAPPDATA%\Programs\BetterIt\` (per-user, no admin rights required).
+* Show an animated progress bar while downloading.
 * Write user documentation (`README.txt`, `HOW-IT-WORKS.txt`) next to the executable.
 * Create a startup shortcut at `C:\Users\{UserName}\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk` so Better It starts with Windows.
 * Offer to start Better It immediately.
@@ -39,7 +40,9 @@ Once installation is complete, Better It will run in the background. Re-running 
 
 Press **Ctrl+Space** at any time to open the Better It configuration window.
 
-> **Note:** The PowerShell terminal must be opened as **Administrator** because Better It is installed under `C:\BetterIt`.
+> **Note:** No administrator privileges are required — the whole
+> application installs under your own user profile
+> (`%LOCALAPPDATA%\Programs\BetterIt`).
 
 ### Uninstall
 
@@ -49,12 +52,12 @@ Run the uninstaller in PowerShell (as Administrator, or let it self-elevate):
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Uninstall-BetterIt.ps1" | iex
 ```
 
-It removes everything: the running instance, `C:\BetterIt`, the startup shortcut, and any legacy `C:\Program Files\BetterIt` install. It asks separately before deleting your user data (`%APPDATA%\BetterIt` — settings, tags, and API keys), so you can keep those for a future reinstall.
+It removes everything: the running instance, the per-user install folder, the startup shortcut, and any legacy `C:\BetterIt` / `C:\Program Files\BetterIt` installs (the latter may need an admin terminal). It asks separately before deleting your user data (`%APPDATA%\BetterIt` — settings, tags, and API keys), so you can keep those for a future reinstall.
 
 Manual alternative:
 
 1. Quit Better It (right-click the tray icon → **Quit**).
-2. Delete the folder `C:\BetterIt`.
+2. Delete the folder `%LOCALAPPDATA%\Programs\BetterIt`.
 3. Delete the startup shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk`.
 4. Optionally delete `%APPDATA%\BetterIt` to remove your settings, tags, and API keys.
 
@@ -135,7 +138,7 @@ Some applications, particularly certain Electron-based applications, may ignore 
 
 ### Installation problems
 
-Make sure PowerShell is running as **Administrator** and run the installation command again:
+Make sure PowerShell is running normally (no admin needed) and run the installation command again:
 
 ```powershell
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex

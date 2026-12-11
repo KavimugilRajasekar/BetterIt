@@ -12,12 +12,13 @@
     2. Fetch the latest release from GitHub
        (https://github.com/KavimugilRajasekar/BetterIt/releases/latest).
 
-    3. If BetterIt.exe is already installed (C:\BetterIt\BetterIt.exe):
+    3. If BetterIt.exe is already installed:
          a. Read the installed version via  --version.
          b. Compare it with the latest release tag.
          c. Install only if an update is required.
 
-    4. Install BetterIt.exe to  C:\BetterIt\BetterIt.exe  together with
+    4. Install BetterIt.exe (per-user, no admin required) to
+       %LOCALAPPDATA%\Programs\BetterIt\BetterIt.exe  together with
        user documentation (README.txt, HOW-IT-WORKS.txt).
 
     5. Create the startup shortcut:
@@ -27,8 +28,8 @@
 .NOTES
     GitHub  : https://github.com/KavimugilRajasekar/BetterIt
     Releases: https://github.com/KavimugilRajasekar/BetterIt/releases
-    Requires administrator privileges (self-elevates if needed,
-    because the install directory C:\BetterIt is under the drive root).
+    No administrator privileges required: everything is installed under the
+    current user's profile.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -44,45 +45,23 @@ $RepoUrl       = "https://github.com/$RepoOwner/$RepoName"
 $ReleasesUrl   = "https://github.com/$RepoOwner/$RepoName/releases"
 $LatestApiUrl  = "https://api.github.com/repos/$RepoOwner/$RepoName/releases/latest"
 
-$InstallDir  = "C:\BetterIt"
+# Per-user install: no elevation needed
+$InstallDir  = Join-Path $env:LOCALAPPDATA "Programs\BetterIt"
 $TargetExe   = Join-Path $InstallDir "BetterIt.exe"
 $VersionFile = Join-Path $InstallDir "version.txt"
 
+# Legacy locations from older installers (v1.0.x); cleaned up when found
+$LegacyDirs  = @("C:\BetterIt", (Join-Path $env:ProgramFiles "BetterIt"))
+
 $StartupDir    = [Environment]::GetFolderPath("Startup")
 $StartupLnk    = Join-Path $StartupDir "BetterIt.lnk"
+$LegacyLnk     = Join-Path $StartupDir "BetterIt-Installer.lnk"
 
 $TempDir = Join-Path $env:TEMP "BetterItSetup"
 
 $ApiHeaders = @{
     "User-Agent" = "BetterIt-Installer"
     "Accept"     = "application/vnd.github+json"
-}
-
-# -----------------------------------------------------------------------------
-# Self-elevation (re-launch as Administrator if needed)
-# -----------------------------------------------------------------------------
-
-$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal       = New-Object Security.Principal.WindowsPrincipal($currentIdentity)
-
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host "  Requesting administrator privileges..." -ForegroundColor Cyan
-
-    # When run via "irm ... | iex" there is no script file on disk,
-    # so download the script to a temp file and elevate that instead.
-    $elevatePath = $PSCommandPath
-    if (-not $elevatePath) {
-        $rawUrl    = "https://raw.githubusercontent.com/$RepoOwner/$RepoName/main/BetterIt/installer/Install-BetterIt.ps1"
-        $elevatePath = Join-Path $env:TEMP "Install-BetterIt.ps1"
-        $ProgressPreference = "SilentlyContinue"
-        Invoke-WebRequest -Uri $rawUrl -OutFile $elevatePath -UseBasicParsing
-        $ProgressPreference = "Continue"
-    }
-
-    Start-Process -FilePath "powershell.exe" `
-        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$elevatePath`"" `
-        -Verb RunAs
-    exit
 }
 
 # -----------------------------------------------------------------------------
@@ -209,10 +188,18 @@ function Test-VersionGreater([string]$Left, [string]$Right) {
 
 function Get-InstalledVersion {
     # Read the installed version, preferring the exe's --version output
-    # and falling back to version.txt.
-    if (Test-Path $TargetExe) {
+    # and falling back to version.txt. Also detects legacy installs
+    # (C:\BetterIt or Program Files\BetterIt from v1.0.x).
+    $exe = $TargetExe
+    if (-not (Test-Path $exe)) {
+        foreach ($d in $LegacyDirs) {
+            $candidate = Join-Path $d "BetterIt.exe"
+            if (Test-Path $candidate) { $exe = $candidate; break }
+        }
+    }
+    if (Test-Path $exe) {
         try {
-            $verOutput = & $TargetExe "--version" 2>&1
+            $verOutput = & $exe "--version" 2>&1
             foreach ($token in ($verOutput -split "\s+")) {
                 $clean = $token -replace "^[vV]", ""
                 if ($clean -match "^\d+(\.\d+)+") { return $Matches[0] }
@@ -226,6 +213,36 @@ function Get-InstalledVersion {
         } catch { }
     }
     return ""
+}
+
+function Test-LegacyInstall {
+    foreach ($d in $LegacyDirs) {
+        if (Test-Path (Join-Path $d "BetterIt.exe")) { return $true }
+    }
+    return $false
+}
+
+function Remove-LegacyInstall {
+    # Best-effort cleanup of old v1.0.x locations. The Program Files
+    # copy may need an admin terminal; if it cannot be removed we just
+    # leave it (the per-user install takes over regardless).
+    foreach ($d in $LegacyDirs) {
+        if (Test-Path $d) {
+            Write-Host "  > Removing old install at $d ..." -ForegroundColor Gray
+            try {
+                $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
+                if ($proc) { Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+                Remove-Item $d -Recurse -Force -ErrorAction Stop
+                Write-Host "  [OK] Removed." -ForegroundColor Green
+            } catch {
+                Write-Host "  [!] Could not remove $d (needs an admin terminal)." -ForegroundColor Yellow
+                Write-Host "      Remove it manually later - it is no longer used." -ForegroundColor Yellow
+            }
+        }
+    }
+    if (Test-Path $LegacyLnk) {
+        Remove-Item $LegacyLnk -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Write-Documentation {
@@ -258,8 +275,10 @@ Your settings, tags and API keys live in:
 
     %APPDATA%\BetterIt\
 
-That folder is never touched by updates. Uninstalling the app means
-deleting BOTH C:\BetterIt and %APPDATA%\BetterIt.
+That folder is never touched by updates. This application itself is
+installed under your own user profile (no admin rights needed):
+
+    %LOCALAPPDATA%\Programs\BetterIt\
 
 UNINSTALL
 ---------
@@ -271,7 +290,7 @@ It removes this folder, the startup shortcut and (if you agree)
 %APPDATA%\BetterIt. Manual steps:
 
 1. Quit BetterIt (tray icon -> Quit).
-2. Delete the folder C:\BetterIt.
+2. Delete the folder %LOCALAPPDATA%\Programs\BetterIt.
 3. Delete the startup shortcut:
    %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk
 4. (Optional) delete %APPDATA%\BetterIt to remove your settings.
@@ -388,17 +407,20 @@ try {
     Write-Host "       $ReleasesUrl" -ForegroundColor DarkGray
 
     # -- Step 3: Version check (update only when required) -----------------
-    $installedVer = Get-InstalledVersion
+    $installedVer  = Get-InstalledVersion
+    $hasNewInstall = (Test-Path $TargetExe)
+    $hasLegacy     = (Test-LegacyInstall)
 
-    if ($installedVer) {
+    if ($installedVer -and $hasNewInstall) {
         Write-Host ""
         Write-Host "  Installed version : v$installedVer" -ForegroundColor White
-        Write-Host "  Latest release     : v$latestVer" -ForegroundColor White
+        Write-Host "  Latest release    : v$latestVer" -ForegroundColor White
 
         if (-not (Test-VersionGreater $latestVer $installedVer)) {
             Write-Host ""
             Write-Host "  BetterIt is already up to date. Nothing to install." -ForegroundColor Green
             Write-Host ""
+            if ($hasLegacy) { Remove-LegacyInstall }
             $run = Read-Host "  Launch BetterIt anyway? (Y/N)"
             if ($run -match "^[Yy]") {
                 Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
@@ -409,21 +431,26 @@ try {
 
         Write-Host ""
         Write-Host "  A newer version is available. Updating..." -ForegroundColor Cyan
-
-        # Stop a running instance so the exe file is not locked
-        $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
-        if ($proc) {
-            Write-Host "  > Stopping the running BetterIt..." -ForegroundColor Gray
-            Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 2
-        }
+    }
+    elseif ($installedVer -and $hasLegacy -and -not $hasNewInstall) {
+        Write-Host ""
+        Write-Host "  An older installation was found (v$installedVer, system location)." -ForegroundColor White
+        Write-Host "  Moving BetterIt to your user profile..." -ForegroundColor Cyan
     }
     else {
         Write-Host ""
         Write-Host "  BetterIt is not installed yet. Proceeding with a fresh install..." -ForegroundColor Yellow
     }
 
-    # -- Step 4: Install to C:\BetterIt -----------------------------------
+    # Stop a running instance so the exe file is not locked
+    $proc = Get-Process -Name "BetterIt" -ErrorAction SilentlyContinue
+    if ($proc) {
+        Write-Host "  > Stopping the running BetterIt..." -ForegroundColor Gray
+        Stop-Process -Name "BetterIt" -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+
+    # -- Step 4: Install to the user profile -------------------------------
     Write-Host ""
     Write-Host "  > Creating $InstallDir ..." -ForegroundColor Gray
     if (-not (Test-Path $InstallDir)) {
@@ -458,6 +485,9 @@ try {
 
     # Cleanup temp
     Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    # Remove old v1.0.x system-level installs, if any
+    if ($hasLegacy) { Remove-LegacyInstall }
 
     # -- Step 5: Startup shortcut -----------------------------------------
     Write-Host "  > Creating startup shortcut..." -ForegroundColor Gray
