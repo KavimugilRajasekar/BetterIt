@@ -534,6 +534,10 @@ try {
             # Up to date — still verify every component and repair gaps
             # (missing docs, stale version.txt, broken/missing startup
             # shortcut, legacy leftovers) before exiting.
+            # Nothing is downloaded here, so version.txt must match the
+            # INSTALLED exe's version — which may be newer than the remote
+            # latest release (e.g. a branch build installed ahead of a tag).
+            $script:KnownVersion = $installedVer
             $state    = Test-InstallComponents
             $repaired = Invoke-ComponentRepair -State $state -VersionToRecord $installedVer
             if ($repaired.Count -gt 0) {
