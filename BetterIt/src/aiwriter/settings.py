@@ -938,6 +938,40 @@ def show_themed_confirm(parent, title: str, message: str,
     return dlg.exec() == QDialog.Accepted
 
 
+def show_delete_confirm(parent, tag_name: str) -> bool:
+    """Compact delete confirmation: title bar + message + tag name + Delete button."""
+    dlg = ThemedDialog("Delete Tag", "", parent, width=360, height=200)
+    dlg._msg_lbl.hide()
+
+    # Wrap msg + name in a zero-spacing container so they sit flush together
+    text_widget = QWidget()
+    text_layout = QVBoxLayout(text_widget)
+    text_layout.setContentsMargins(0, 0, 0, 0)
+    text_layout.setSpacing(0)
+
+    msg_lbl = QLabel("Are you sure you want to delete:")
+    msg_lbl.setStyleSheet(
+        "color: #0a2e0a; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    msg_lbl.setWordWrap(True)
+    text_layout.addWidget(msg_lbl)
+
+    name_lbl = QLabel(f'"{tag_name}"')
+    name_lbl.setWordWrap(True)
+    name_lbl.setStyleSheet(
+        "color: #c0392b; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    text_layout.addWidget(name_lbl)
+    dlg._root.insertWidget(1, text_widget)
+
+    confirm = QPushButton("Delete"); confirm.setObjectName("Danger")
+    confirm.setFixedHeight(36); confirm.setMinimumWidth(90)
+    confirm.clicked.connect(dlg.accept)
+    dlg._btn_layout.addWidget(confirm)
+
+    return dlg.exec() == QDialog.Accepted
+
+
 def show_themed_input(parent, title: str, label: str,
                       default_text: str = "", placeholder: str = "") -> tuple[str, bool]:
     dlg = ThemedDialog(title, "", parent, 440, 230)
@@ -1310,9 +1344,7 @@ class EditTagPage(QWidget):
 
     def _on_delete(self):
         if not self._current_name: return
-        if not show_themed_confirm(self, "Delete Tag",
-                                   f'Delete "{self._current_name}"?',
-                                   "Delete", "Cancel", is_danger=True): return
+        if not show_delete_confirm(self, self._current_name): return
         if self._store.delete(self._current_name):
             self._current_name = None; self.reload(); self.tags_changed.emit()
         else:
