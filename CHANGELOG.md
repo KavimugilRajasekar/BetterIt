@@ -2,6 +2,27 @@
 
 All notable changes to Better It are documented here.
 
+## [1.0.4] — 2026-12-12
+
+### Changed
+* **Settings — Edit Tags page:** tag list now uses a custom delegate with
+  word-wrap and `TextWrapAnywhere` so long names and single long words
+  always wrap to the next row instead of being truncated with `…`.
+  Separator lines between tags are drawn via a custom `TagListWidget`
+  paintEvent. Tag names use the Playwrite US Modern brand font.
+* **Settings — Edit Tags page:** Instructions Markdown preview now uses
+  the `markdown` Python package (with `fenced_code`, `tables`, `nl2br`,
+  `sane_lists` extensions) rendered as styled HTML, replacing Qt's
+  built-in `setMarkdown`. Code blocks get a visible green-tinted
+  background with a left accent bar.
+* **Settings — Edit Tags page:** Delete confirmation dialog redesigned —
+  compact 360×200 popup with "Delete Tag" title bar, message and tag
+  name flush together, single Delete button (no Cancel).
+* **Settings — General page:** "General Preferences" heading uses a new
+  `PageTitle` style (Playwrite US Modern, 20px, 800 weight).
+* **Settings — AI Model page:** "Add Model" button icon removed.
+* `markdown>=3.4` added to project dependencies.
+
 ## [1.0.3] — 2026-12-12
 
 ### Fixed

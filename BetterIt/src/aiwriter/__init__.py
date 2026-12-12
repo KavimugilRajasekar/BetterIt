@@ -16,4 +16,4 @@ def get_resource_path(relative_path: str) -> str:
 
     return os.path.join(base_path, relative_path)
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
