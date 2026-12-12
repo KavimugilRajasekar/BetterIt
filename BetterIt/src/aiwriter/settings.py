@@ -1371,7 +1371,7 @@ class GeneralSettingsPage(QWidget):
         card = QFrame(); card.setObjectName("SettingsCard")
         cl = QVBoxLayout(card); cl.setContentsMargins(18, 18, 18, 18); cl.setSpacing(16)
 
-        t = QLabel("General Preferences"); t.setObjectName("SectionLabel"); cl.addWidget(t)
+        t = QLabel("General Preferences"); t.setObjectName("PageTitle"); cl.addWidget(t)
 
         dr = QHBoxLayout(); dr.setSpacing(12)
         dl = QLabel("Default tag on window open:"); dl.setObjectName("SubLabel"); dr.addWidget(dl)

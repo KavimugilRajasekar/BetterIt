@@ -58,6 +58,14 @@ QLabel#PopupMessage {
     font-family: 'Comfortaa';
 }
 
+QLabel#PageTitle {
+    color: #0a2e0a;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
+}
+
 QLabel#PaneLabel, QLabel#SectionLabel {
     color: #1a5a1a;
     font-size: 13px;
