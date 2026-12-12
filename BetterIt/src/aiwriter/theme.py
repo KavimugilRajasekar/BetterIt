@@ -60,8 +60,8 @@ QLabel#PopupMessage {
 
 QLabel#PaneLabel, QLabel#SectionLabel {
     color: #1a5a1a;
-    font-size: 11px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.8px;
     font-family: 'Comfortaa';

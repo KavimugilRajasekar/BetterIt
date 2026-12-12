@@ -14,6 +14,7 @@ dependencies = [
     "requests>=2.31",
     "python-dotenv>=1.0",
     "pywin32>=306",
+    "markdown>=3.4",
 ]
 
 [project.scripts]

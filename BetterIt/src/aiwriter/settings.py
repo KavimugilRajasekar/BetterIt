@@ -29,6 +29,7 @@ from PySide6.QtGui import (
     QMouseEvent,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
     QRegion,
@@ -72,6 +73,90 @@ except ImportError:
     from llm import test_reachability
     from tag_store import DEFAULT_TAGS, TagStore
     from theme import STYLESHEET
+
+try:
+    import markdown as _md_lib
+    def _render_markdown(text: str) -> str:
+        html = _md_lib.markdown(
+            text,
+            extensions=["fenced_code", "tables", "nl2br", "sane_lists"],
+        )
+        return f"""
+        <html><head><style>
+            body {{
+                font-family: 'Comfortaa', sans-serif;
+                font-size: 13px;
+                color: #0a1a0a;
+                background: transparent;
+                margin: 0; padding: 0;
+                line-height: 1.6;
+            }}
+            h1, h2, h3, h4 {{
+                font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
+                color: #0a2e0a;
+                margin: 8px 0 4px 0;
+            }}
+            h1 {{ font-size: 18px; }}
+            h2 {{ font-size: 15px; }}
+            h3 {{ font-size: 13px; }}
+            p {{ margin: 4px 0; }}
+            ul, ol {{ margin: 4px 0; padding-left: 18px; }}
+            li {{ margin: 2px 0; }}
+            code {{
+                font-family: 'Courier New', monospace;
+                background: rgba(27,94,32,0.13);
+                border: 1px solid rgba(27,94,32,0.25);
+                border-radius: 4px;
+                padding: 1px 5px;
+                font-size: 12px;
+                color: #1b5e20;
+            }}
+            pre {{
+                background: rgba(10, 30, 10, 0.08);
+                border: 1.5px solid rgba(27,94,32,0.30);
+                border-left: 4px solid #1b5e20;
+                border-radius: 8px;
+                padding: 10px 14px;
+                font-size: 12px;
+                color: #0a2e0a;
+                white-space: pre-wrap;
+            }}
+            pre code {{
+                background: transparent;
+                border: none;
+                padding: 0;
+            }}
+            blockquote {{
+                border-left: 3px solid #1b5e20;
+                margin: 6px 0;
+                padding-left: 10px;
+                color: #2e5a2e;
+            }}
+            a {{ color: #1b5e20; font-weight: 700; text-decoration: underline; }}
+            em {{ color: #2e5a2e; }}
+            hr {{
+                border: none;
+                border-top: 1px solid #a8c5a8;
+                margin: 8px 0;
+            }}
+            table {{
+                border-collapse: collapse;
+                width: 100%;
+                margin: 6px 0;
+            }}
+            th, td {{
+                border: 1px solid #a8c5a8;
+                padding: 4px 8px;
+                font-size: 12px;
+            }}
+            th {{ background: rgba(27,94,32,0.12); font-weight: 700; }}
+        </style></head><body>{html}</body></html>
+        """
+    _HAS_MD_LIB = True
+except ImportError:
+    _HAS_MD_LIB = False
+    def _render_markdown(text: str) -> str:
+        return text
 
 WINDOW_WIDTH = 780
 WINDOW_HEIGHT = 560
@@ -640,7 +725,7 @@ class ExpandOverlay(QFrame):
             self._active_edit.setStyleSheet(
                 (preview_edit.styleSheet() if preview_edit is not None else prompt_edit.styleSheet())
             )
-            self._active_edit.setMarkdown(prompt_edit.toPlainText())
+            self._active_edit.setHtml(_render_markdown(prompt_edit.toPlainText()))
             layout.addWidget(self._active_edit, 1)
             # Keep preview in sync if source changes externally
             prompt_edit.textChanged.connect(self._on_source_changed)
@@ -685,7 +770,7 @@ class ExpandOverlay(QFrame):
         self._updating = True
         text = self._prompt_edit.toPlainText()
         if self._is_markdown:
-            self._active_edit.setMarkdown(text)
+            self._active_edit.setHtml(_render_markdown(text))
         else:
             self._active_edit.setPlainText(text)
         self._updating = False
@@ -1008,12 +1093,17 @@ class EditTagPage(QWidget):
         self._stack = QStackedWidget()
         self._prompt_edit = QTextEdit()
         self._prompt_edit.setPlaceholderText("Describe the desired style, tone and format… (Markdown supported)")
-        self._prompt_edit.setAcceptRichText(False)                         # always show raw source
-        self._prompt_edit.setAutoFormatting(QTextEdit.AutoNone)            # no auto-bullets/quotes
+        self._prompt_edit.setAcceptRichText(False)
+        self._prompt_edit.setAutoFormatting(QTextEdit.AutoNone)
         self._prompt_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._prompt_edit.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._prompt_edit.textChanged.connect(self._sync_preview)
         self._prompt_edit.textChanged.connect(self._check_dirty)
+        # Force link text to dark green so []() syntax is readable
+        _pal = self._prompt_edit.palette()
+        _pal.setColor(QPalette.ColorRole.Link, QColor("#1b5e20"))
+        _pal.setColor(QPalette.ColorRole.Text, QColor("#0a1a0a"))
+        self._prompt_edit.setPalette(_pal)
         self._stack.addWidget(self._prompt_edit)
         self._preview = QTextEdit()
         self._preview.setReadOnly(True)
@@ -1112,7 +1202,7 @@ class EditTagPage(QWidget):
         # Markdown preview is always read-only (enforced on the preview widget itself)
 
     def _sync_preview(self):
-        self._preview.setMarkdown(self._prompt_edit.toPlainText())
+        self._preview.setHtml(_render_markdown(self._prompt_edit.toPlainText()))
 
     def reload(self, select: str | None = None) -> None:
         self._list.blockSignals(True); self._list.clear()
@@ -1154,7 +1244,7 @@ class EditTagPage(QWidget):
         self._prompt_edit.blockSignals(True)
         self._name_edit.setText(n)
         p = self._store.prompt_for(n)
-        self._prompt_edit.setPlainText(p); self._preview.setMarkdown(p)
+        self._prompt_edit.setPlainText(p); self._preview.setHtml(_render_markdown(p))
         self._saved_name = n
         self._saved_prompt = p
         self._name_edit.blockSignals(False)
