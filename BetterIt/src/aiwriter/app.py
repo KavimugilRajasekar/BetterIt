@@ -143,21 +143,20 @@ class AIWriterApp(QObject):
 
     @Slot()
     def _on_hotkey(self) -> None:
-        """User pressed Ctrl+Space somewhere. Grab the selection and show the UI."""
-        # Block if the full floating window is visible.
+        """User pressed Ctrl+Space somewhere. Route it by current UI state."""
+        # While the floating window is up, the hotkey is disabled entirely.
         if self._floating_open or self._window.isVisible():
             return
 
         sw = getattr(self._window, "_settings_window", None)
 
-        # Block if the Settings window itself is fully visible.
+        # While Settings is up — visible or minimized into the pencil ball —
+        # the hotkey is disabled entirely. The user must close Settings (or
+        # press Return when it was opened from the floating window) before the
+        # hotkey becomes usable again.
         if sw is not None and sw.isVisible():
             return
-
-        # Special case: Settings is minimised to the pencil ball.
-        # Show a nudge on the ball so the user knows they need to deal with it first.
-        if sw is not None and sw._ball is not None and sw._ball.isVisible():
-            self._show_ball_nudge(sw._ball)
+        if sw is not None and getattr(sw, "_ball", None) is not None and sw._ball.isVisible():
             return
 
         # Capture the source window *before* we touch the clipboard, so the
@@ -170,7 +169,7 @@ class AIWriterApp(QObject):
             return
 
         if not selected or not selected.strip():
-            # Nothing selected — reopen the window if it had content, else open Settings.
+            # Nothing selected → open standalone Settings (Minimize + Close).
             self._window.reopen()
             return
 
@@ -181,20 +180,6 @@ class AIWriterApp(QObject):
             return
 
         self._window.show_for_text(selected)
-
-    # -- Ball nudge --------------------------------------------------------
-
-    def _show_ball_nudge(self, ball) -> None:
-        """Slide the nudge pill out of the pencil ball with animation."""
-        ball.show_nudge("Close Settings first")
-        QTimer.singleShot(2500, lambda: self._clear_ball_nudge(ball))
-
-    def _clear_ball_nudge(self, ball) -> None:
-        try:
-            if ball.isVisible():
-                ball.hide_nudge()  # slides back in, then resets to IDLE
-        except RuntimeError:
-            pass  # ball was destroyed in the meantime
 
     # -- LLM wiring --------------------------------------------------------
 

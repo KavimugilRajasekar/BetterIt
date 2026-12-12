@@ -9,8 +9,10 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-# Minimum seconds between two accepted triggers (debounce guard).
-_DEBOUNCE_SECONDS = 0.3
+# Minimum seconds between two accepted triggers (debounce guard).  Kept
+# comfortably above the key auto-repeat period so holding Ctrl+Space (space
+# repeats under a held modifier) cannot fire a second trigger on its own.
+_DEBOUNCE_SECONDS = 0.8
 
 # Canonical modifier names (base form, no left/right prefix).
 _BASE_MODIFIERS: frozenset[str] = frozenset({"ctrl", "shift", "alt", "windows"})

@@ -460,12 +460,12 @@ class ExpandOverlay(QFrame):
     """
     def __init__(
         self,
-        prompt_edit: "QTextEdit",       # the live editable source
-        preview_edit: "QTextEdit",       # the live read-only markdown preview
-        is_markdown_mode: bool,          # which tab was active when expand was clicked
-        parent_container: "QWidget",
-        title_text: str,
-        start_widget: "QWidget",
+        prompt_edit: "QTextEdit",        # the live editable source
+        preview_edit: "QTextEdit | None" = None,  # read-only markdown preview (tag editor only)
+        is_markdown_mode: bool = False,   # which tab was active when expand was clicked
+        parent_container: "QWidget | None" = None,
+        title_text: str = "",
+        start_widget: "QWidget | None" = None,
     ) -> None:
         super().__init__(parent_container)
         self.setObjectName("ExpandOverlayFrame")
@@ -529,7 +529,9 @@ class ExpandOverlay(QFrame):
             self._active_edit.setReadOnly(True)
             self._active_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self._active_edit.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            self._active_edit.setStyleSheet(preview_edit.styleSheet())
+            self._active_edit.setStyleSheet(
+                (preview_edit.styleSheet() if preview_edit is not None else prompt_edit.styleSheet())
+            )
             self._active_edit.setMarkdown(prompt_edit.toPlainText())
             layout.addWidget(self._active_edit, 1)
             # Keep preview in sync if source changes externally
@@ -2372,6 +2374,10 @@ class SettingsWindow(QDialog):
         self._store = tag_store
         self._drag_pos: QPoint | None = None
         self._ball: BallWidget | None = None
+        # Header/header-mode state: False for the standalone Settings opened
+        # by the bare hotkey (Minimize + Close), True for the modal Settings
+        # opened from the floating window (Return + Close, no Minimize).
+        self._minimize_enabled = True
 
         self._container = QWidget(self)
         self._container.setGeometry(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
@@ -2450,7 +2456,37 @@ class SettingsWindow(QDialog):
         elif idx == 2: self._ai_page.reload()
 
     def set_return_visible(self, visible: bool) -> None:
+        """Switch header mode.
+
+        * visible=True  → Settings opened from the floating window: show the
+          Return button, hide the Minimize button, and become application
+          modal so the user cannot interact anywhere else until they close it
+          or return to the BetterIt window.
+        * visible=False → standalone Settings opened by the bare hotkey: hide
+          Return, show Minimize + Close.
+        """
         self._return_btn.setVisible(visible)
+        self._min_btn.setVisible(not visible)
+        self._minimize_enabled = not visible
+        self.setWindowModality(Qt.ApplicationModal if visible else Qt.NonModal)
+
+    def minimize_to_ball(self) -> None:
+        """Hotkey-requested minimize. Only allowed in standalone mode."""
+        if self._minimize_enabled:
+            self._on_minimize()
+
+    def restore_from_ball(self) -> None:
+        """Hotkey-requested restore: bring Settings back from the pencil ball."""
+        ball = self._ball
+        if ball is None or not ball.isVisible():
+            return
+        if getattr(ball, "_locked", False):
+            return  # a Quick Replace is in flight — leave the ball alone
+        self._on_ball_expand()
+
+    @property
+    def minimize_enabled(self) -> bool:
+        return self._minimize_enabled
 
     def _on_return_clicked(self) -> None:
         self.hide()
@@ -2460,6 +2496,8 @@ class SettingsWindow(QDialog):
         self._general_page.refresh(); self.tags_changed.emit()
 
     def _on_minimize(self) -> None:
+        if not self._minimize_enabled:
+            return  # modal (from-window) Settings can never minimize to the ball
         center = self.geometry().center()
         ball_pos = QPoint(center.x() - 31, center.y() - 31)
         self.hide()
