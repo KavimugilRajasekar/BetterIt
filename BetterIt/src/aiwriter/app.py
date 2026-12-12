@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import clipboard, llm
 from .hotkey import GlobalHotkey
-from .settings import QuickReplaceToast, TransientPencilLoader
+from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast
 from .single_instance import ensure_single_instance
 from .window import FloatingWindow, load_fonts
 
@@ -143,21 +143,20 @@ class AIWriterApp(QObject):
 
     @Slot()
     def _on_hotkey(self) -> None:
-        """User pressed Ctrl+Space somewhere. Grab the selection and show the UI."""
-        # Block if the full floating window is visible.
+        """User pressed Ctrl+Space somewhere. Route it by current UI state."""
+        # While the floating window is up, the hotkey is disabled entirely.
         if self._floating_open or self._window.isVisible():
             return
 
         sw = getattr(self._window, "_settings_window", None)
 
-        # Block if the Settings window itself is fully visible.
+        # While Settings is up — visible or minimized into the pencil ball —
+        # the hotkey is disabled entirely. The user must close Settings (or
+        # press Return when it was opened from the floating window) before the
+        # hotkey becomes usable again.
         if sw is not None and sw.isVisible():
             return
-
-        # Special case: Settings is minimised to the pencil ball.
-        # Show a nudge on the ball so the user knows they need to deal with it first.
-        if sw is not None and sw._ball is not None and sw._ball.isVisible():
-            self._show_ball_nudge(sw._ball)
+        if sw is not None and getattr(sw, "_ball", None) is not None and sw._ball.isVisible():
             return
 
         # Capture the source window *before* we touch the clipboard, so the
@@ -170,7 +169,7 @@ class AIWriterApp(QObject):
             return
 
         if not selected or not selected.strip():
-            # Nothing selected — reopen the window if it had content, else open Settings.
+            # Nothing selected → open standalone Settings (Minimize + Close).
             self._window.reopen()
             return
 
@@ -181,20 +180,6 @@ class AIWriterApp(QObject):
             return
 
         self._window.show_for_text(selected)
-
-    # -- Ball nudge --------------------------------------------------------
-
-    def _show_ball_nudge(self, ball) -> None:
-        """Slide the nudge pill out of the pencil ball with animation."""
-        ball.show_nudge("Close Settings first")
-        QTimer.singleShot(2500, lambda: self._clear_ball_nudge(ball))
-
-    def _clear_ball_nudge(self, ball) -> None:
-        try:
-            if ball.isVisible():
-                ball.hide_nudge()  # slides back in, then resets to IDLE
-        except RuntimeError:
-            pass  # ball was destroyed in the meantime
 
     # -- LLM wiring --------------------------------------------------------
 
@@ -334,37 +319,41 @@ class AIWriterApp(QObject):
             self._show_qr_error(f"Could not paste: {exc}")
 
     def _show_qr_error(self, message: str) -> None:
-        """Show a concise error in the active loader, or fall back to toast."""
+        """Show the actual error reason from the LLM/API in a polished screen toast."""
+        # Map internal codes to readable sentences but keep real API messages intact
         clean_msg = message
-        if "OpenRouter API error" in clean_msg:
-            if ":" in clean_msg:
+
+        if "jumple" in clean_msg.lower() or "jumbled" in clean_msg.lower():
+            clean_msg = "This text looks like jumbled words — could not transform it."
+        elif "API Key is not configured" in clean_msg:
+            clean_msg = "API key not configured. Open Settings → AI Model to add your key."
+        elif "timed out" in clean_msg.lower():
+            clean_msg = "Request timed out. Check your network connection and try again."
+        elif "Network error" in clean_msg:
+            clean_msg = "Network error. Check your internet connection and try again."
+        elif "OpenRouter API error" in clean_msg:
+            # Extract the real API error message after the HTTP status
+            if "): " in clean_msg:
+                clean_msg = clean_msg.split("): ", 1)[-1].strip()
+            elif "): " not in clean_msg and ":" in clean_msg:
                 clean_msg = clean_msg.split(":", 1)[-1].strip()
         elif "Unexpected response format" in clean_msg:
-            clean_msg = "API response error"
-        elif "Could not read selection" in clean_msg:
-            clean_msg = "Cannot read selected text"
+            clean_msg = "Unexpected response from the API. Try again."
+        elif "empty" in clean_msg.lower():
+            clean_msg = "The AI returned an empty response. Try again."
 
-        if len(clean_msg) > 60:
-            clean_msg = clean_msg[:57] + "..."
+        if len(clean_msg) > 120:
+            clean_msg = clean_msg[:117] + "..."
 
-        full_msg = f"Error: {clean_msg}"
-
+        # Stop the loader first
         if self._active_qr_loader:
             loader = self._active_qr_loader
-            loader.set_error(full_msg)
-            QTimer.singleShot(3000, lambda: self._clear_qr_loader(loader))
-            return
+            if isinstance(loader, TransientPencilLoader):
+                loader.set_loading(False)
+                loader.hide()
+            self._active_qr_loader = None
 
-        # Fallback toast on the floating window
-        toast_host = self._window
-        if not toast_host.isVisible():
-            screen = self._qt.primaryScreen().availableGeometry()
-            toast_host.move(
-                screen.center().x() - toast_host.width() // 2,
-                screen.center().y() - toast_host.height() // 2,
-            )
-            toast_host.show()
-        QuickReplaceToast.show_error(toast_host, message)
+        QRErrorToast.show_on_screen(clean_msg)
 
     def _clear_qr_loader(self, loader: Optional[QWidget] = None) -> None:
         """Reset the active QR loader to IDLE and hide if transient."""

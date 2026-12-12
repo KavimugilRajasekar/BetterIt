@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiwriter"
-version = "1.0.1"
+version = "1.0.4"
 description = "System-wide AI writing assistant: select text anywhere, hit Ctrl+Space, get a grammar-corrected version back."
 requires-python = ">=3.10"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
     "requests>=2.31",
     "python-dotenv>=1.0",
     "pywin32>=306",
+    "markdown>=3.4",
 ]
 
 [project.scripts]

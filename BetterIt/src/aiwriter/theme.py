@@ -58,10 +58,18 @@ QLabel#PopupMessage {
     font-family: 'Comfortaa';
 }
 
+QLabel#PageTitle {
+    color: #0a2e0a;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
+}
+
 QLabel#PaneLabel, QLabel#SectionLabel {
     color: #1a5a1a;
-    font-size: 11px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.8px;
     font-family: 'Comfortaa';
@@ -263,7 +271,7 @@ QListWidget#TagList {
     background-color: transparent;
     border: none;
     padding: 2px;
-    font-family: 'Comfortaa';
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
     outline: none;
 }
 
@@ -275,12 +283,13 @@ QListWidget#TagList QScrollBar:vertical {
 
 QListWidget#TagList::item {
     color: #0a2e0a;
-    padding: 12px 4px;
+    padding: 6px 4px;
     border-radius: 12px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    margin-bottom: 6px;
+    margin-bottom: 2px;
     border: 1.5px solid transparent;
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
 }
 
 QListWidget#TagList::item:hover {
@@ -659,8 +668,8 @@ QPushButton#ViewToggle:hover {
 }
 
 QPushButton#ViewToggle:checked {
-    background-color: #1b5e20;
-    color: #ffffff;
+    background-color: #85bb8a;
+    color: #0a2e0a;
     border: 1.5px solid #0a0a0a;
 }
 

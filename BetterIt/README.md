@@ -32,7 +32,8 @@ BetterIt/
 │   └── fonts/             #    Comfortaa + Playwrite US Modern (OFL licensed)
 │
 ├── installer/
-│   └── Install-BetterIt.ps1   # User-facing install/update script (see root README)
+│   ├── Install-BetterIt.ps1   # User-facing install/update script (see root README)
+│   └── Uninstall-BetterIt.ps1 # Complete removal: app, shortcut, legacy, user data
 │
 └── public/                # Repo documentation media
     ├── demo.mp4           #    Demo video embedded in the root README
@@ -74,8 +75,12 @@ BetterIt/
 
 * `window.py` — the always-on-top floating correction window; also loads the
   bundled fonts (`assets/fonts/...`) at startup.
-* `settings.py` — the Tag Manager: key spaces, API keys, model lists,
-  transformation tags, about screen.
+* `settings.py` — the Settings window with four pages:
+  - **Edit Tags** — custom `TagItemDelegate` for word-wrapped tag names, separator lines via `TagListWidget`, Markdown preview rendered via the `markdown` package as styled HTML, themed delete confirmation dialogs.
+  - **General** — always-on-top toggle, Quick Replace toggle, default tag selector.
+  - **AI Model** — profile spaces with masked API keys (`sk-  •••••••••••••  {last4}`), model reachability testing, delete confirmation popups.
+  - **About** — version, pipeline diagram, tips.
+  Quick Replace errors surface as a screen-centered `QRErrorToast` (pencil icon, real API reason, 2-second fade).
 * `theme.py` — the shared QSS theme so every widget follows the same design.
 
 ### 6. Persistence — `tag_store.py`
@@ -148,12 +153,16 @@ pyinstaller BetterIt.spec
 
 Attach the resulting `BetterIt.exe` to a GitHub release tagged `v<version>`
 — the installer script (see the
-[root README](../README.md#installation)) pulls exactly that asset.
+[root README](../README.md#installation)) pulls exactly that asset and
+installs it to `%LOCALAPPDATA%\Programs\BetterIt\` (no admin required).
 
 ## Releases
 
 1. Bump `version` in `pyproject.toml` **and** `__version__` in
    `src/aiwriter/__init__.py` (the About screen reads `__version__`).
-2. Build the exe (above).
-3. Create a GitHub release tagged `v<version>` and attach `BetterIt.exe`.
-4. The install command in the root README picks it up automatically.
+2. Add a `## [x.y.z]` entry to `CHANGELOG.md` at the root.
+3. Build the exe (above).
+4. Create a GitHub release tagged `v<version>` and attach `BetterIt.exe`.
+5. The install command in the root README picks it up automatically.
+
+Current version: **v1.0.4**

@@ -237,6 +237,9 @@ class FloatingWindow(QWidget):
         self._tag_store = tag_store
         self._settings_window: SettingsWindow | None = None
         self._last_text: str = ""  # last text shown; empty means window was fully dismissed
+        # True while the Settings window is open in "from floating window"
+        # (Return + Close, modal) mode — closing it must bring the window back.
+        self._settings_from_window: bool = False
 
         # For dragging
         self._drag_pos: QPoint | None = None
@@ -486,6 +489,7 @@ class FloatingWindow(QWidget):
 
         # Show Return button if requested (e.g., opened from BetterIt window)
         self._settings_window.set_return_visible(show_return)
+        self._settings_from_window = show_return
 
         # Mutual exclusion: hide the BetterIt window while Settings is up
         self.hide()
@@ -509,15 +513,24 @@ class FloatingWindow(QWidget):
 
     def _on_return_from_settings(self) -> None:
         """Called when user clicks Return in Settings to go back to BetterIt."""
+        self._settings_from_window = False
         self.settings_closed.emit()  # settings is leaving — hotkey can re-enable
         self.show()
         self.raise_()
         self.activateWindow()
+        self.ui_became_visible.emit()  # window is back up — hotkey stays disabled
 
     def _on_settings_closed(self) -> None:
         """Called when the Settings dialog is fully closed (not minimized)."""
         self.settings_closed.emit()  # settings is gone — hotkey can re-enable
-        # Don't auto-show; user will trigger via hotkey or tray again.
+        if self._settings_from_window:
+            # Settings was opened from the floating window: bring the window
+            # (with its selected text) back so the user can close or polish it.
+            self._settings_from_window = False
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            self.ui_became_visible.emit()  # hotkey is disabled again while up
 
     def _on_settings_minimized(self) -> None:
         """Settings was minimized to the floating ball — hotkey should work again."""
@@ -665,16 +678,13 @@ class FloatingWindow(QWidget):
         self.ui_became_hidden.emit()  # hotkey may re-enable now
 
     def reopen(self) -> None:
-        """Re-show the window.
+        """Bare hotkey with no selection: open standalone Settings.
 
-        - If the window has content from a previous session (user pressed the
-          hotkey but didn't click X, e.g. they clicked away), restore it.
-        - Otherwise fall through to Settings so the user can configure a tag.
+        Standalone mode shows Minimize + Close (no Return): the user can
+        minimize it to the floating pencil ball, and any later hotkey opens
+        Settings back up — never the text window, which requires a selection.
         """
-        if self._last_text:
-            self.show_for_text(self._last_text)
-        else:
-            self.open_settings("Edit Tag", show_return=False)
+        self.open_settings("Edit Tag", show_return=False)
 
     def _update_window_flags(self) -> None:
         """Sync window flags with the 'always_on_top' configuration."""
@@ -707,7 +717,9 @@ class FloatingWindow(QWidget):
     def _on_expand_original(self) -> None:
         title = self._original_label.text()
         overlay = ExpandOverlay(
-            target_edit=self._original,
+            prompt_edit=self._original,
+            preview_edit=None,            # single-editor mode (no markdown preview here)
+            is_markdown_mode=False,
             parent_container=self._container,
             title_text=f"{title} Text  •  Expanded View",
             start_widget=self._original,
@@ -716,7 +728,9 @@ class FloatingWindow(QWidget):
 
     def _on_expand_improved(self) -> None:
         overlay = ExpandOverlay(
-            target_edit=self._improved,
+            prompt_edit=self._improved,
+            preview_edit=None,            # single-editor mode (no markdown preview here)
+            is_markdown_mode=False,
             parent_container=self._container,
             title_text="Improved Text  •  Expanded View",
             start_widget=self._improved,

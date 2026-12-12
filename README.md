@@ -1,6 +1,6 @@
 # Better It
 
-A system-wide writing assistant for Windows. Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
+> **v1.0.4** — Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
 
 > Curious about how the source is designed, or want to build it yourself?
 > See the **[Source & Architecture Guide](BetterIt/README.md)** inside the [`BetterIt/`](BetterIt) directory.
@@ -15,7 +15,7 @@ A system-wide writing assistant for Windows. Select text in any application, pre
 
 Better It can be installed directly from the latest GitHub release using PowerShell.
 
-Open **PowerShell as Administrator** and run:
+Open any **PowerShell** terminal (no administrator privileges needed) and run:
 
 ```powershell
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex
@@ -29,7 +29,8 @@ The installer will then automatically:
 
 * Fetch the latest Better It release from [GitHub Releases](https://github.com/KavimugilRajasekar/BetterIt/releases).
 * Check the installed version (if any) against the latest release and **install only when an update is required**.
-* Install the latest `BetterIt.exe` to `C:\BetterIt\BetterIt.exe`.
+* Install the latest `BetterIt.exe` to `%LOCALAPPDATA%\Programs\BetterIt\` (per-user, no admin rights required).
+* Show an animated progress bar while downloading.
 * Write user documentation (`README.txt`, `HOW-IT-WORKS.txt`) next to the executable.
 * Create a startup shortcut at `C:\Users\{UserName}\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk` so Better It starts with Windows.
 * Offer to start Better It immediately.
@@ -39,12 +40,24 @@ Once installation is complete, Better It will run in the background. Re-running 
 
 Press **Ctrl+Space** at any time to open the Better It configuration window.
 
-> **Note:** The PowerShell terminal must be opened as **Administrator** because Better It is installed under `C:\BetterIt`.
+> **Note:** No administrator privileges are required — the whole
+> application installs under your own user profile
+> (`%LOCALAPPDATA%\Programs\BetterIt`).
 
 ### Uninstall
 
+Run the uninstaller in PowerShell (as Administrator, or let it self-elevate):
+
+```powershell
+irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Uninstall-BetterIt.ps1" | iex
+```
+
+It removes everything: the running instance, the per-user install folder, the startup shortcut, and any legacy `C:\BetterIt` / `C:\Program Files\BetterIt` installs (the latter may need an admin terminal). It asks separately before deleting your user data (`%APPDATA%\BetterIt` — settings, tags, and API keys), so you can keep those for a future reinstall.
+
+Manual alternative:
+
 1. Quit Better It (right-click the tray icon → **Quit**).
-2. Delete the folder `C:\BetterIt`.
+2. Delete the folder `%LOCALAPPDATA%\Programs\BetterIt`.
 3. Delete the startup shortcut: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BetterIt.lnk`.
 4. Optionally delete `%APPDATA%\BetterIt` to remove your settings, tags, and API keys.
 
@@ -66,10 +79,29 @@ You can configure options such as the API settings, model, and hotkey from the a
 
 1. Select text in any application.
 2. Press **Ctrl+Space**.
-3. Click **Correct Grammar**.
-4. Review the corrected text.
-5. Click **Replace** to paste the improved text back into the original application.
+3. Pick a tag (transformation style) and click **Correct**.
+4. Review the improved text.
+5. Click **Replace** to paste it back into the original application.
 6. Press **Esc** to dismiss the window.
+
+### Quick Replace mode
+
+Enable **Quick Replace** in Settings → General to skip the floating window entirely.
+Select text, press **Ctrl+Space**, and BetterIt silently transforms and pastes it back
+in one step. If the AI returns an error, a 2-second toast appears centered on screen
+showing the actual reason from the API — not a generic message.
+
+### Settings
+
+Open Settings with **Ctrl+Space** when no text is selected, or via the ⚙ button in the
+floating window. Settings has four pages:
+
+| Page | What you can do |
+| --- | --- |
+| **Edit Tags** | Create, rename, and delete transformation tags. Each tag has a name and a Markdown instruction prompt. The Markdown tab renders a live preview using the `markdown` package. |
+| **General** | Set the default tag, toggle Always on Top, toggle Quick Replace. |
+| **AI Model** | Manage profile spaces — each with its own API key (masked `sk-  •••••••••••••  {last4}`) and list of models. Test any model's reachability live. |
+| **About** | Version info, execution pipeline diagram, tips & shortcuts. |
 
 ## Application Pipeline
 
@@ -125,7 +157,7 @@ Some applications, particularly certain Electron-based applications, may ignore 
 
 ### Installation problems
 
-Make sure PowerShell is running as **Administrator** and run the installation command again:
+Make sure PowerShell is running normally (no admin needed) and run the installation command again:
 
 ```powershell
 irm "https://raw.githubusercontent.com/KavimugilRajasekar/BetterIt/main/BetterIt/installer/Install-BetterIt.ps1" | iex

@@ -5,6 +5,7 @@
 | Problem | Where to look |
 | ------- | ------------- |
 | Install / update issues | [README — Installation & Troubleshooting](README.md#troubleshooting) |
+| Uninstalling | [README — Uninstall](README.md#uninstall) |
 | Hotkey does nothing | [README — Troubleshooting](README.md#troubleshooting) |
 | API errors | [README — Troubleshooting](README.md#troubleshooting) |
 | How the app works | [README — Application Pipeline](README.md#application-pipeline) |

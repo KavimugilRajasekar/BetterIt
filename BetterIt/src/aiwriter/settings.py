@@ -29,6 +29,7 @@ from PySide6.QtGui import (
     QMouseEvent,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
     QRegion,
@@ -50,6 +51,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QStyle,
+    QStyledItemDelegate,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -72,6 +74,90 @@ except ImportError:
     from tag_store import DEFAULT_TAGS, TagStore
     from theme import STYLESHEET
 
+try:
+    import markdown as _md_lib
+    def _render_markdown(text: str) -> str:
+        html = _md_lib.markdown(
+            text,
+            extensions=["fenced_code", "tables", "nl2br", "sane_lists"],
+        )
+        return f"""
+        <html><head><style>
+            body {{
+                font-family: 'Comfortaa', sans-serif;
+                font-size: 13px;
+                color: #0a1a0a;
+                background: transparent;
+                margin: 0; padding: 0;
+                line-height: 1.6;
+            }}
+            h1, h2, h3, h4 {{
+                font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
+                color: #0a2e0a;
+                margin: 8px 0 4px 0;
+            }}
+            h1 {{ font-size: 18px; }}
+            h2 {{ font-size: 15px; }}
+            h3 {{ font-size: 13px; }}
+            p {{ margin: 4px 0; }}
+            ul, ol {{ margin: 4px 0; padding-left: 18px; }}
+            li {{ margin: 2px 0; }}
+            code {{
+                font-family: 'Courier New', monospace;
+                background: rgba(27,94,32,0.13);
+                border: 1px solid rgba(27,94,32,0.25);
+                border-radius: 4px;
+                padding: 1px 5px;
+                font-size: 12px;
+                color: #1b5e20;
+            }}
+            pre {{
+                background: rgba(10, 30, 10, 0.08);
+                border: 1.5px solid rgba(27,94,32,0.30);
+                border-left: 4px solid #1b5e20;
+                border-radius: 8px;
+                padding: 10px 14px;
+                font-size: 12px;
+                color: #0a2e0a;
+                white-space: pre-wrap;
+            }}
+            pre code {{
+                background: transparent;
+                border: none;
+                padding: 0;
+            }}
+            blockquote {{
+                border-left: 3px solid #1b5e20;
+                margin: 6px 0;
+                padding-left: 10px;
+                color: #2e5a2e;
+            }}
+            a {{ color: #1b5e20; font-weight: 700; text-decoration: underline; }}
+            em {{ color: #2e5a2e; }}
+            hr {{
+                border: none;
+                border-top: 1px solid #a8c5a8;
+                margin: 8px 0;
+            }}
+            table {{
+                border-collapse: collapse;
+                width: 100%;
+                margin: 6px 0;
+            }}
+            th, td {{
+                border: 1px solid #a8c5a8;
+                padding: 4px 8px;
+                font-size: 12px;
+            }}
+            th {{ background: rgba(27,94,32,0.12); font-weight: 700; }}
+        </style></head><body>{html}</body></html>
+        """
+    _HAS_MD_LIB = True
+except ImportError:
+    _HAS_MD_LIB = False
+    def _render_markdown(text: str) -> str:
+        return text
+
 WINDOW_WIDTH = 780
 WINDOW_HEIGHT = 560
 CORNER_RADIUS = 28
@@ -81,6 +167,113 @@ POPUP_CORNER_RADIUS = 24
 # ---------------------------------------------------------------------------
 # Custom Widgets
 # ---------------------------------------------------------------------------
+
+class TagItemDelegate(QStyledItemDelegate):
+    """Item delegate that word-wraps tag names and never elides."""
+
+    def sizeHint(self, option, index) -> QSize:
+        # Separator items
+        if not (index.flags() & Qt.ItemIsEnabled):
+            return QSize(option.rect.width() or 100, 1)
+        text = index.data(Qt.DisplayRole) or ""
+        fm = option.fontMetrics
+        available_w = max(option.rect.width() - 10, 60)
+        rect = fm.boundingRect(
+            0, 0, available_w, 0,
+            Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft,
+            text,
+        )
+        return QSize(available_w, rect.height() + 14)
+
+    def paint(self, painter, option, index) -> None:
+        # Separator — let the list widget's paintEvent draw the line
+        if not (index.flags() & Qt.ItemIsEnabled):
+            return
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        # Background (selected / hover / normal)
+        is_selected = bool(option.state & QStyle.State_Selected)
+        is_hover    = bool(option.state & QStyle.State_MouseOver)
+        rect = option.rect.adjusted(2, 1, -2, -1)
+
+        if is_selected:
+            painter.setBrush(QBrush(QColor("#5a9e60")))
+            painter.setPen(QPen(QColor("#0a0a0a"), 1.5))
+        elif is_hover:
+            painter.setBrush(QBrush(QColor(168, 213, 168, 90)))
+            painter.setPen(QPen(QColor("#0a0a0a"), 1, Qt.DotLine))
+        else:
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(Qt.NoPen)
+
+        painter.drawRoundedRect(rect, 10, 10)
+
+        # Text
+        text_color = QColor("#ffffff") if is_selected else QColor("#0a2e0a")
+        painter.setPen(text_color)
+        font = option.font
+        painter.setFont(font)
+        text_rect = rect.adjusted(6, 5, -6, -5)
+        painter.drawText(
+            text_rect,
+            Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft | Qt.AlignVCenter,
+            index.data(Qt.DisplayRole) or "",
+        )
+        painter.restore()
+
+
+class TagListWidget(QListWidget):
+    """QListWidget that draws a faint divider line for separator items
+    (items with Qt.UserRole == None and Qt.NoItemFlags), and auto-sizes
+    each item's height to fit wrapped text."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setResizeMode(QListWidget.Adjust)
+        self.setItemDelegate(TagItemDelegate(self))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_item_sizes()
+
+    def _update_item_sizes(self):
+        fm = self.fontMetrics()
+        available_w = self.viewport().width() - 10  # subtract padding
+        for i in range(self.count()):
+            it = self.item(i)
+            if not it:
+                continue
+            # Separator items stay at 1px
+            if not (it.flags() & Qt.ItemIsEnabled):
+                it.setSizeHint(QSize(available_w, 1))
+                continue
+            # Compute wrapped text height
+            text = it.text()
+            rect = fm.boundingRect(
+                0, 0, available_w, 0,
+                Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft,
+                text
+            )
+            height = rect.height() + 16  # 8px top + 8px bottom padding
+            it.setSizeHint(QSize(available_w, height))
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        pen = QPen(QColor("#a8c5a8"))
+        pen.setWidth(1)
+        painter.setPen(pen)
+        for i in range(self.count()):
+            it = self.item(i)
+            if it and not (it.flags() & Qt.ItemIsEnabled):
+                rect = self.visualItemRect(it)
+                mid_y = rect.center().y()
+                painter.drawLine(6, mid_y, rect.width() - 6, mid_y)
+        painter.end()
+
 
 class MarqueeLabel(QLabel):
     """A QLabel that horizontally scrolls its text seamlessly when too wide,
@@ -446,6 +639,96 @@ class QuickReplaceToast(QFrame):
         return QuickReplaceToast(parent_window, message)
 
 
+class QRErrorToast(QWidget):
+    """
+    A large, polished, screen-level toast for Quick Replace errors.
+    Appears centered on screen, auto-dismisses after 2 seconds with a fade-out.
+    No parent window needed — it's a top-level tool window.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setFixedWidth(420)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(10)
+
+        # Pencil icon + title row
+        top_row = QHBoxLayout(); top_row.setSpacing(12)
+
+        icon_lbl = QLabel()
+        pencil_path = get_resource_path("assets/pencil.png")
+        if os.path.exists(pencil_path):
+            pix = QPixmap(pencil_path).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            icon_lbl.setPixmap(pix)
+        else:
+            icon_lbl.setText("✏")
+            icon_lbl.setStyleSheet("font-size: 22px; color: #ffffff;")
+        icon_lbl.setFixedWidth(32)
+        top_row.addWidget(icon_lbl)
+
+        title_lbl = QLabel("Quick Replace Failed")
+        title_lbl.setStyleSheet(
+            "color: #ffffff; font-size: 15px; font-weight: 800;"
+            " font-family: 'Comfortaa', sans-serif;"
+        )
+        top_row.addWidget(title_lbl, 1)
+        layout.addLayout(top_row)
+
+        # Message
+        msg_lbl = QLabel(message)
+        msg_lbl.setWordWrap(True)
+        msg_lbl.setStyleSheet(
+            "color: #e0e0e0; font-size: 13px; font-weight: 500;"
+            " font-family: 'Comfortaa', sans-serif; padding-left: 44px;"
+        )
+        layout.addWidget(msg_lbl)
+
+        self.adjustSize()
+
+        # Center on screen
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            screen.center().x() - self.width() // 2,
+            screen.center().y() - self.height() // 2,
+        )
+
+        # Opacity effect for fade
+        self._effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self._effect)
+        self._effect.setOpacity(1.0)
+
+        # Fade out at 600ms, close at 1000ms
+        self._fade = QVariantAnimation(self)
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.setDuration(400)
+        self._fade.setEasingCurve(QEasingCurve.InQuad)
+        self._fade.valueChanged.connect(lambda v: self._effect.setOpacity(float(v)))
+        self._fade.finished.connect(self.close)
+        QTimer.singleShot(1600, self._fade.start)
+
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect(), 20, 20)
+        painter.setBrush(QBrush(QColor("#1a1a1a")))
+        painter.setPen(QPen(QColor("#444444"), 1.5))
+        painter.drawPath(path)
+        painter.end()
+
+    @staticmethod
+    def show_on_screen(message: str) -> "QRErrorToast":
+        return QRErrorToast(message)
+
+
 class ExpandOverlay(QFrame):
     """
     Animated overlay that expands the Instructions editor to fill the settings
@@ -460,12 +743,12 @@ class ExpandOverlay(QFrame):
     """
     def __init__(
         self,
-        prompt_edit: "QTextEdit",       # the live editable source
-        preview_edit: "QTextEdit",       # the live read-only markdown preview
-        is_markdown_mode: bool,          # which tab was active when expand was clicked
-        parent_container: "QWidget",
-        title_text: str,
-        start_widget: "QWidget",
+        prompt_edit: "QTextEdit",        # the live editable source
+        preview_edit: "QTextEdit | None" = None,  # read-only markdown preview (tag editor only)
+        is_markdown_mode: bool = False,   # which tab was active when expand was clicked
+        parent_container: "QWidget | None" = None,
+        title_text: str = "",
+        start_widget: "QWidget | None" = None,
     ) -> None:
         super().__init__(parent_container)
         self.setObjectName("ExpandOverlayFrame")
@@ -529,8 +812,10 @@ class ExpandOverlay(QFrame):
             self._active_edit.setReadOnly(True)
             self._active_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self._active_edit.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            self._active_edit.setStyleSheet(preview_edit.styleSheet())
-            self._active_edit.setMarkdown(prompt_edit.toPlainText())
+            self._active_edit.setStyleSheet(
+                (preview_edit.styleSheet() if preview_edit is not None else prompt_edit.styleSheet())
+            )
+            self._active_edit.setHtml(_render_markdown(prompt_edit.toPlainText()))
             layout.addWidget(self._active_edit, 1)
             # Keep preview in sync if source changes externally
             prompt_edit.textChanged.connect(self._on_source_changed)
@@ -575,7 +860,7 @@ class ExpandOverlay(QFrame):
         self._updating = True
         text = self._prompt_edit.toPlainText()
         if self._is_markdown:
-            self._active_edit.setMarkdown(text)
+            self._active_edit.setHtml(_render_markdown(text))
         else:
             self._active_edit.setPlainText(text)
         self._updating = False
@@ -743,6 +1028,73 @@ def show_themed_confirm(parent, title: str, message: str,
     return dlg.exec() == QDialog.Accepted
 
 
+def show_delete_confirm(parent, tag_name: str) -> bool:
+    """Compact delete confirmation: title bar + message + tag name + Delete button."""
+    dlg = ThemedDialog("Delete Tag", "", parent, width=360, height=200)
+    dlg._msg_lbl.hide()
+
+    # Wrap msg + name in a zero-spacing container so they sit flush together
+    text_widget = QWidget()
+    text_layout = QVBoxLayout(text_widget)
+    text_layout.setContentsMargins(0, 0, 0, 0)
+    text_layout.setSpacing(0)
+
+    msg_lbl = QLabel("Are you sure you want to delete:")
+    msg_lbl.setStyleSheet(
+        "color: #0a2e0a; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    msg_lbl.setWordWrap(True)
+    text_layout.addWidget(msg_lbl)
+
+    name_lbl = QLabel(f'"{tag_name}"')
+    name_lbl.setWordWrap(True)
+    name_lbl.setStyleSheet(
+        "color: #c0392b; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    text_layout.addWidget(name_lbl)
+    dlg._root.insertWidget(1, text_widget)
+
+    confirm = QPushButton("Delete"); confirm.setObjectName("Danger")
+    confirm.setFixedHeight(36); confirm.setMinimumWidth(90)
+    confirm.clicked.connect(dlg.accept)
+    dlg._btn_layout.addWidget(confirm)
+
+    return dlg.exec() == QDialog.Accepted
+
+
+def show_delete_profile_confirm(parent, profile_name: str) -> bool:
+    """Compact delete confirmation for a profile space."""
+    dlg = ThemedDialog("Delete Profile", "", parent, width=360, height=200)
+    dlg._msg_lbl.hide()
+
+    text_widget = QWidget()
+    text_layout = QVBoxLayout(text_widget)
+    text_layout.setContentsMargins(0, 0, 0, 0)
+    text_layout.setSpacing(0)
+
+    msg_lbl = QLabel("Are you sure you want to delete:")
+    msg_lbl.setStyleSheet(
+        "color: #0a2e0a; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    msg_lbl.setWordWrap(True)
+    text_layout.addWidget(msg_lbl)
+
+    name_lbl = QLabel(f'"{profile_name}"')
+    name_lbl.setWordWrap(True)
+    name_lbl.setStyleSheet(
+        "color: #c0392b; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    text_layout.addWidget(name_lbl)
+    dlg._root.insertWidget(1, text_widget)
+
+    confirm = QPushButton("Delete"); confirm.setObjectName("Danger")
+    confirm.setFixedHeight(36); confirm.setMinimumWidth(90)
+    confirm.clicked.connect(dlg.accept)
+    dlg._btn_layout.addWidget(confirm)
+
+    return dlg.exec() == QDialog.Accepted
+
+
 def show_themed_input(parent, title: str, label: str,
                       default_text: str = "", placeholder: str = "") -> tuple[str, bool]:
     dlg = ThemedDialog(title, "", parent, 440, 230)
@@ -774,6 +1126,9 @@ class EditTagPage(QWidget):
         self._current_name: str | None = None
         self._saved_name: str | None = None
         self._saved_prompt: str | None = None
+        # True while the '+ New Tag' draft form is open (panel must stay
+        # editable even though no list item is selected).
+        self._draft_mode: bool = False
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -782,8 +1137,9 @@ class EditTagPage(QWidget):
         left_card = QFrame(); left_card.setObjectName("SettingsCard")
         left_card.setFixedWidth(145)
         ll = QVBoxLayout(left_card); ll.setContentsMargins(5, 10, 5, 10); ll.setSpacing(8)
-        self._list = QListWidget(); self._list.setObjectName("TagList")
-        self._list.setWordWrap(False)
+        self._list = TagListWidget(); self._list.setObjectName("TagList")
+        self._list.setWordWrap(True)
+        self._list.setTextElideMode(Qt.ElideNone)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.itemSelectionChanged.connect(self._on_selection_changed)
@@ -820,7 +1176,25 @@ class EditTagPage(QWidget):
         layout.addLayout(left_vbox)
 
         right_card = QFrame(); right_card.setObjectName("SingleWhiteCard")
-        rl = QVBoxLayout(right_card); rl.setContentsMargins(16, 16, 16, 16); rl.setSpacing(10)
+        self._right_card = right_card
+        card_lay = QVBoxLayout(right_card)
+        card_lay.setContentsMargins(16, 16, 16, 16); card_lay.setSpacing(10)
+
+        # Empty / no-selection state: the only thing shown when no tag is
+        # selected — the whole editor form below is hidden and disabled, so
+        # nothing on the panel is tappable until a tag is picked or a
+        # '+ New Tag' draft is started.
+        self._hint_lbl = QLabel("Select a tag on the left — or click '+ New Tag' to create one.")
+        self._hint_lbl.setObjectName("SubLabel")
+        self._hint_lbl.setAlignment(Qt.AlignCenter)
+        self._hint_lbl.setWordWrap(True)
+        card_lay.addWidget(self._hint_lbl, 1)
+        self._hint_lbl.hide()
+
+        form = QWidget()
+        self._form = form
+        rl = QVBoxLayout(form); rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(10)
+        card_lay.addWidget(form, 1)
 
         name_row = QHBoxLayout()
         name_row.setSpacing(4)
@@ -876,12 +1250,17 @@ class EditTagPage(QWidget):
         self._stack = QStackedWidget()
         self._prompt_edit = QTextEdit()
         self._prompt_edit.setPlaceholderText("Describe the desired style, tone and format… (Markdown supported)")
-        self._prompt_edit.setAcceptRichText(False)                         # always show raw source
-        self._prompt_edit.setAutoFormatting(QTextEdit.AutoNone)            # no auto-bullets/quotes
+        self._prompt_edit.setAcceptRichText(False)
+        self._prompt_edit.setAutoFormatting(QTextEdit.AutoNone)
         self._prompt_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._prompt_edit.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._prompt_edit.textChanged.connect(self._sync_preview)
         self._prompt_edit.textChanged.connect(self._check_dirty)
+        # Force link text to dark green so []() syntax is readable
+        _pal = self._prompt_edit.palette()
+        _pal.setColor(QPalette.ColorRole.Link, QColor("#1b5e20"))
+        _pal.setColor(QPalette.ColorRole.Text, QColor("#0a1a0a"))
+        self._prompt_edit.setPalette(_pal)
         self._stack.addWidget(self._prompt_edit)
         self._preview = QTextEdit()
         self._preview.setReadOnly(True)
@@ -920,6 +1299,37 @@ class EditTagPage(QWidget):
         )
         overlay.animate_expand()
 
+    def _set_panel_state(self, *, editing: bool, hint: str = "") -> None:
+        """Show the editor form (editing=True) or the greyed-out empty state.
+
+        In the empty state every editor control is hidden and the card is
+        disabled — no taps land anywhere on the panel — and a centered hint
+        guides the user to the next action instead.
+        """
+        self._form.setVisible(editing)
+        self._right_card.setEnabled(editing)
+        self._hint_lbl.setVisible(not editing)
+        if hint:
+            self._hint_lbl.setText(hint)
+        if not editing:
+            self._draft_mode = False
+            self._current_name = None
+            self._saved_name = ""
+            self._saved_prompt = ""
+            self._name_edit.blockSignals(True)
+            self._prompt_edit.blockSignals(True)
+            self._name_edit.clear()
+            self._prompt_edit.clear()
+            self._preview.clear()
+            self._name_edit.blockSignals(False)
+            self._prompt_edit.blockSignals(False)
+            self._name_dot.hide()
+            self._prompt_dot.hide()
+            self._save_btn.setEnabled(False)
+            self._del_btn.setEnabled(False)
+            self._long_tag_container.hide()
+            self._long_tag_text.stop()
+
     def _check_dirty(self) -> None:
         curr_n = self._name_edit.text().strip()
         curr_p = self._prompt_edit.toPlainText().strip()
@@ -949,34 +1359,49 @@ class EditTagPage(QWidget):
         # Markdown preview is always read-only (enforced on the preview widget itself)
 
     def _sync_preview(self):
-        self._preview.setMarkdown(self._prompt_edit.toPlainText())
+        self._preview.setHtml(_render_markdown(self._prompt_edit.toPlainText()))
 
     def reload(self, select: str | None = None) -> None:
         self._list.blockSignals(True); self._list.clear()
         names = self._store.names()
-        for n in names:
+        for idx, n in enumerate(names):
             it = QListWidgetItem(n); it.setData(Qt.UserRole, n); it.setToolTip(n); self._list.addItem(it)
+            if idx < len(names) - 1:
+                sep = QListWidgetItem()
+                sep.setData(Qt.UserRole, None)
+                sep.setFlags(Qt.NoItemFlags)
+                sep.setSizeHint(QSize(0, 1))
+                self._list.addItem(sep)
         self._list.blockSignals(False)
         target = select if (select and select in names) else (names[0] if names else None)
+        self._list._update_item_sizes()
         if target:
             for i in range(self._list.count()):
                 it = self._list.item(i)
                 if it.data(Qt.UserRole) == target:
                     self._list.setCurrentItem(it); self._on_select(target); break
         else:
-            self._on_new()
+            # No tags at all: grey the panel out and guide the user to
+            # '+ New Tag' instead of silently offering an editable form.
+            self._list.clearSelection(); self._list.setCurrentRow(-1)
+            self._set_panel_state(
+                editing=False,
+                hint="No tags yet.\nClick '+ New Tag' below to create your first tag.",
+            )
 
     def _on_select(self, _):
         it = self._list.currentItem()
         if not it: return
         n = it.data(Qt.UserRole)
         if not n: return
+        self._draft_mode = False
+        self._set_panel_state(editing=True)
         self._current_name = n
         self._name_edit.blockSignals(True)
         self._prompt_edit.blockSignals(True)
         self._name_edit.setText(n)
         p = self._store.prompt_for(n)
-        self._prompt_edit.setPlainText(p); self._preview.setMarkdown(p)
+        self._prompt_edit.setPlainText(p); self._preview.setHtml(_render_markdown(p))
         self._saved_name = n
         self._saved_prompt = p
         self._name_edit.blockSignals(False)
@@ -987,27 +1412,30 @@ class EditTagPage(QWidget):
 
     def _on_selection_changed(self):
         it = self._list.currentItem()
-        if not it:
+        # A list keeps a "current" item even when the selection is cleared
+        # (e.g. the user clicked empty space in the list), so test the
+        # actual selection too.
+        if not it or not self._list.selectedItems():
+            # Selection lost (user clicked empty list space, or the last tag
+            # was removed): collapse the panel to the greyed-out hint state —
+            # unless a '+ New Tag' draft is intentionally open.
+            if not self._draft_mode:
+                self._set_panel_state(
+                    editing=False,
+                    hint="Select a tag on the left — or click '+ New Tag' to create one.",
+                )
             self._long_tag_container.hide()
             self._long_tag_text.stop()
             return
 
-        text = it.text()
-        if len(text.split()) > 12:
-            self._long_tag_text.setText(text)
-
-            rect = self._list.visualRect(it)
-            pos = self._list.mapTo(self, rect.topLeft())
-            self._long_tag_container.move(pos.x() + 160, pos.y())
-            self._long_tag_container.show()
-            self._long_tag_container.raise_()
-
-            self._long_tag_text.start()
-        else:
-            self._long_tag_container.hide()
-            self._long_tag_text.stop()
+        self._long_tag_container.hide()
+        self._long_tag_text.stop()
 
     def _on_new(self):
+        # Open a draft BEFORE clearing the selection, so the selection-changed
+        # handler leaves the panel enabled for this intentional empty form.
+        self._draft_mode = True
+        self._set_panel_state(editing=True)
         self._list.clearSelection(); self._list.setCurrentRow(-1)
         self._current_name = None
         self._name_edit.blockSignals(True)
@@ -1039,9 +1467,7 @@ class EditTagPage(QWidget):
 
     def _on_delete(self):
         if not self._current_name: return
-        if not show_themed_confirm(self, "Delete Tag",
-                                   f'Delete "{self._current_name}"?',
-                                   "Delete", "Cancel", is_danger=True): return
+        if not show_delete_confirm(self, self._current_name): return
         if self._store.delete(self._current_name):
             self._current_name = None; self.reload(); self.tags_changed.emit()
         else:
@@ -1051,9 +1477,6 @@ class EditTagPage(QWidget):
 # ---------------------------------------------------------------------------
 # General Settings Page
 # ---------------------------------------------------------------------------
-
-class GeneralSettingsPage(QWidget):
-    tags_changed = Signal()
 
 class GeneralSettingsPage(QWidget):
     tags_changed = Signal()
@@ -1068,7 +1491,7 @@ class GeneralSettingsPage(QWidget):
         card = QFrame(); card.setObjectName("SettingsCard")
         cl = QVBoxLayout(card); cl.setContentsMargins(18, 18, 18, 18); cl.setSpacing(16)
 
-        t = QLabel("General Preferences"); t.setObjectName("SectionLabel"); cl.addWidget(t)
+        t = QLabel("General Preferences"); t.setObjectName("PageTitle"); cl.addWidget(t)
 
         dr = QHBoxLayout(); dr.setSpacing(12)
         dl = QLabel("Default tag on window open:"); dl.setObjectName("SubLabel"); dr.addWidget(dl)
@@ -1285,18 +1708,18 @@ class ProfileCardWidget(QFrame):
 
         key_row = QHBoxLayout(); key_row.setSpacing(8)
         self._key_edit = QLineEdit()
-        self._key_edit.setFixedHeight(38)
+        self._key_edit.setFixedHeight(44)
         self._key_edit.setStyleSheet(
-            "QLineEdit { border: 1px solid rgba(10,10,10,0.18); border-radius: 16px; "
-            "background: rgba(255,255,255,0.85); color: #0a1a0a; padding: 8px 14px; "
-            "font-size: 13px; font-family: 'Comfortaa'; } "
+            "QLineEdit { border: 1.5px solid rgba(10,10,10,0.25); border-radius: 16px; "
+            "background: rgba(240,245,240,0.95); color: #0a1a0a; padding: 8px 16px; "
+            "font-size: 15px; font-weight: 700; font-family: 'Comfortaa'; letter-spacing: 1px; } "
+            "QLineEdit:read-only { background: rgba(230,242,230,0.95); color: #0a2e0a; } "
             "QLineEdit:focus { border: 1.5px solid rgba(27,94,32,0.45); background:#fff; }"
         )
 
         if stored_key:
-            # Show masked: first 3 + dots + last 3
-            masked = self._mask_key(stored_key)
-            self._key_edit.setText(masked)
+            self._key_edit.setText(self._mask_key(stored_key))
+            self._key_edit.setCursorPosition(0)
             self._key_edit.setReadOnly(True)
             self._key_edit.setPlaceholderText("")
         else:
@@ -1344,7 +1767,7 @@ class ProfileCardWidget(QFrame):
             "background: rgba(255,255,255,0.85); color: #1b5e20; font-weight: 700; font-size: 12px; padding: 4px 12px; } "
             "QPushButton:hover { border: 1.5px solid rgba(27,94,32,0.45); background: rgba(237,250,237,0.95); }"
         )
-        add_btn.setIcon(_svg_icon("add_folder", "#1b5e20", 14)); add_btn.setIconSize(QSize(14, 14))
+        add_btn.setIcon(QIcon()); add_btn.setIconSize(QSize(0, 0))
         add_btn.clicked.connect(self._add_model)
         add_row.addWidget(add_btn)
         root.addLayout(add_row)
@@ -1532,10 +1955,12 @@ class ProfileCardWidget(QFrame):
 
     @staticmethod
     def _mask_key(key: str) -> str:
-        """Show first 3 + '•••••' + last 3 chars of an API key."""
-        if len(key) <= 8:
-            return "•" * len(key)
-        return key[:3] + "  •••••••  " + key[-3:]
+        last4 = key[-4:] if len(key) >= 4 else key
+        return f"sk-  •••••••••••••  {last4}"
+
+    def _masked_text_for_width(self, width: int) -> str:
+        raw = str(self._space_data.get("api_key", "") or "")
+        return self._mask_key(raw) if raw else ""
 
     def _commit_key(self) -> None:
         """Called on editingFinished — save the new raw key and switch back to masked display."""
@@ -1545,7 +1970,8 @@ class ProfileCardWidget(QFrame):
         if raw:
             self._store.update_key_space(self._space_name, api_key=raw)
             # Switch back to masked read-only display
-            self._key_edit.setText(self._mask_key(raw))
+            self._key_edit.setText(self._masked_text_for_width(self._key_edit.width()) or self._mask_key(raw))
+            self._key_edit.setCursorPosition(0)
             self._key_edit.setReadOnly(True)
 
     def _save_key(self) -> None:
@@ -1868,7 +2294,13 @@ class NewProfileCardWidget(QFrame):
     def _collapse(self) -> None:
         self._is_expanded = False
         self._animate_form(False)
-        QTimer.singleShot(270, lambda: self._open_btn.show())
+        btn = self._open_btn
+        def _safe_show():
+            try:
+                btn.show()
+            except RuntimeError:
+                pass
+        QTimer.singleShot(270, _safe_show)
 
     def _create(self) -> None:
         name = self._name_edit.text().strip()
@@ -1916,7 +2348,7 @@ class AIModelPage(QWidget):
                     w._cancel_all_tests()
                 w.deleteLater()
 
-        hdr = QLabel("AI Profile Spaces & Models"); hdr.setObjectName("SectionLabel")
+        hdr = QLabel("AI Profile Spaces & Models"); hdr.setObjectName("PageTitle")
         self._layout.addWidget(hdr)
 
         spaces = self._store.get_key_spaces()
@@ -1953,6 +2385,7 @@ class AIModelPage(QWidget):
         self._store.set_active_key_space_name(name); self.reload()
 
     def _delete_space(self, name: str) -> None:
+        if not show_delete_profile_confirm(self, name): return
         if self._store.delete_key_space(name): self.reload()
 
 
@@ -1976,15 +2409,14 @@ class AboutPage(QWidget):
         hl = QVBoxLayout(hero); hl.setContentsMargins(20, 16, 20, 16); hl.setSpacing(8)
         hr = QHBoxLayout()
         hn = QLabel("Better It"); hn.setObjectName("AboutHeroLabel"); hr.addWidget(hn)
+        hv = QLabel(f"v{__version__}"); hv.setObjectName("AboutHeroLabel")
+        hr.addWidget(hv)
         hr.addStretch(1)
-        hb = QLabel("AI Writing Companion")
-        hb.setStyleSheet("background:#1b5e20;color:#fff;border-radius:12px;padding:4px 12px;"
-                         "font-weight:700;font-size:11px;font-family:'Comfortaa';")
-        hr.addWidget(hb); hl.addLayout(hr)
+        hl.addLayout(hr)
         ht = QLabel("Select any text on screen, tap a shortcut, transform your words.")
         ht.setObjectName("SubLabel"); ht.setWordWrap(True); hl.addWidget(ht)
-        hv = QLabel(f"BetterIt v{__version__}  •  OpenRouter  •  PySide6")
-        hv.setObjectName("AboutVersion"); hl.addWidget(hv)
+        hv2 = QLabel(f"BetterIt v{__version__}  •  OpenRouter  •  PySide6")
+        hv2.setObjectName("AboutVersion"); hl.addWidget(hv2)
         cl.addWidget(hero)
 
         # Pipeline
@@ -2372,6 +2804,10 @@ class SettingsWindow(QDialog):
         self._store = tag_store
         self._drag_pos: QPoint | None = None
         self._ball: BallWidget | None = None
+        # Header/header-mode state: False for the standalone Settings opened
+        # by the bare hotkey (Minimize + Close), True for the modal Settings
+        # opened from the floating window (Return + Close, no Minimize).
+        self._minimize_enabled = True
 
         self._container = QWidget(self)
         self._container.setGeometry(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
@@ -2450,7 +2886,37 @@ class SettingsWindow(QDialog):
         elif idx == 2: self._ai_page.reload()
 
     def set_return_visible(self, visible: bool) -> None:
+        """Switch header mode.
+
+        * visible=True  → Settings opened from the floating window: show the
+          Return button, hide the Minimize button, and become application
+          modal so the user cannot interact anywhere else until they close it
+          or return to the BetterIt window.
+        * visible=False → standalone Settings opened by the bare hotkey: hide
+          Return, show Minimize + Close.
+        """
         self._return_btn.setVisible(visible)
+        self._min_btn.setVisible(not visible)
+        self._minimize_enabled = not visible
+        self.setWindowModality(Qt.ApplicationModal if visible else Qt.NonModal)
+
+    def minimize_to_ball(self) -> None:
+        """Hotkey-requested minimize. Only allowed in standalone mode."""
+        if self._minimize_enabled:
+            self._on_minimize()
+
+    def restore_from_ball(self) -> None:
+        """Hotkey-requested restore: bring Settings back from the pencil ball."""
+        ball = self._ball
+        if ball is None or not ball.isVisible():
+            return
+        if getattr(ball, "_locked", False):
+            return  # a Quick Replace is in flight — leave the ball alone
+        self._on_ball_expand()
+
+    @property
+    def minimize_enabled(self) -> bool:
+        return self._minimize_enabled
 
     def _on_return_clicked(self) -> None:
         self.hide()
@@ -2460,6 +2926,8 @@ class SettingsWindow(QDialog):
         self._general_page.refresh(); self.tags_changed.emit()
 
     def _on_minimize(self) -> None:
+        if not self._minimize_enabled:
+            return  # modal (from-window) Settings can never minimize to the ball
         center = self.geometry().center()
         ball_pos = QPoint(center.x() - 31, center.y() - 31)
         self.hide()
