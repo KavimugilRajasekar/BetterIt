@@ -95,7 +95,7 @@ class TagItemDelegate(QStyledItemDelegate):
         available_w = max(option.rect.width() - 10, 60)
         rect = fm.boundingRect(
             0, 0, available_w, 0,
-            Qt.TextWordWrap | Qt.AlignLeft,
+            Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft,
             text,
         )
         return QSize(available_w, rect.height() + 14)
@@ -133,7 +133,7 @@ class TagItemDelegate(QStyledItemDelegate):
         text_rect = rect.adjusted(6, 5, -6, -5)
         painter.drawText(
             text_rect,
-            Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignVCenter,
+            Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft | Qt.AlignVCenter,
             index.data(Qt.DisplayRole) or "",
         )
         painter.restore()
@@ -168,7 +168,7 @@ class TagListWidget(QListWidget):
             text = it.text()
             rect = fm.boundingRect(
                 0, 0, available_w, 0,
-                Qt.TextWordWrap | Qt.AlignLeft,
+                Qt.TextWordWrap | Qt.TextWrapAnywhere | Qt.AlignLeft,
                 text
             )
             height = rect.height() + 16  # 8px top + 8px bottom padding
