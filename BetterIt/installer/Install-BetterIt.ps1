@@ -13,9 +13,11 @@
        (https://github.com/KavimugilRajasekar/BetterIt/releases/latest).
 
     3. If BetterIt.exe is already installed:
-         a. Read the installed version by running  BetterIt.exe --version
-            (the exe answers --version before the single-instance guard,
-            so it works even while another instance is running).
+         a. Read the installed version — primarily from the version.txt
+            record the installer maintains next to the exe; secondarily by
+            running  BetterIt.exe --version  (the exe answers --version
+            before the single-instance guard, so it works even while
+            another instance is running; its output is console-facing).
          b. Compare it with the latest release tag.
          c. Install only if an update is required — but ALWAYS verify every
             required component (BetterIt.exe, version.txt, README.txt,
@@ -193,9 +195,22 @@ function Test-VersionGreater([string]$Left, [string]$Right) {
 }
 
 function Get-InstalledVersion {
-    # Read the installed version, preferring the exe's --version output
-    # and falling back to version.txt. Also detects legacy installs
-    # (C:\BetterIt or Program Files\BetterIt from v1.0.x).
+    # Read the installed version.
+    #
+    # Order matters: version.txt is the machine-readable record this
+    # installer writes on every install/update, so it is read FIRST — it is
+    # always pipe-friendly. BetterIt.exe is a windowed (GUI-subsystem)
+    # PyInstaller build: its `--version` output goes to the CALLER's console
+    # buffer (visible to a human in cmd/PowerShell) rather than to a
+    # redirected stdout pipe, so the exe attempt is only a secondary signal —
+    # kept mainly for legacy installs (C:\BetterIt or Program Files\BetterIt
+    # from v1.0.x), which never wrote version.txt.
+    if (Test-Path $VersionFile) {
+        try {
+            $v = (Get-Content $VersionFile -Raw).Trim() -replace "^[vV]", ""
+            if ($v -match "^\d+(\.\d+)+") { return $Matches[0] }
+        } catch { }
+    }
     $exe = $TargetExe
     if (-not (Test-Path $exe)) {
         foreach ($d in $LegacyDirs) {
@@ -210,12 +225,6 @@ function Get-InstalledVersion {
                 $clean = $token -replace "^[vV]", ""
                 if ($clean -match "^\d+(\.\d+)+") { return $Matches[0] }
             }
-        } catch { }
-    }
-    if (Test-Path $VersionFile) {
-        try {
-            $v = (Get-Content $VersionFile -Raw).Trim() -replace "^[vV]", ""
-            if ($v -match "^\d+(\.\d+)+") { return $Matches[0] }
         } catch { }
     }
     return ""

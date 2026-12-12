@@ -24,6 +24,12 @@ All notable changes to Better It are documented here.
   Improved panes.
 * Held `Ctrl+Space` auto-repeat could fire the hotkey twice (debounce
   raised to 0.8 s).
+* `BetterIt.exe --version` printed nothing: the windowed (GUI-subsystem)
+  PyInstaller build has no stdout (`sys.stdout` is None). The `--version`
+  path now attaches to the calling process's console and writes the
+  version line there, so it is visible when run from cmd / PowerShell.
+  The installer reads the pipe-friendly `version.txt` record first and
+  treats the exe output only as a secondary, human-facing signal.
 
 ### Changed
 * **Hotkey is fully disabled while any BetterIt UI is open:** the
