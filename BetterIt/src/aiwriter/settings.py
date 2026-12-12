@@ -82,6 +82,26 @@ POPUP_CORNER_RADIUS = 24
 # Custom Widgets
 # ---------------------------------------------------------------------------
 
+class TagListWidget(QListWidget):
+    """QListWidget that draws a faint divider line for separator items
+    (items with Qt.UserRole == None and Qt.NoItemFlags)."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        pen = QPen(QColor("#4a7c59"))
+        pen.setWidth(2)
+        painter.setPen(pen)
+        for i in range(self.count()):
+            it = self.item(i)
+            if it and not (it.flags() & Qt.ItemIsEnabled):
+                rect = self.visualItemRect(it)
+                mid_y = rect.center().y()
+                painter.drawLine(6, mid_y, rect.width() - 6, mid_y)
+        painter.end()
+
+
 class MarqueeLabel(QLabel):
     """A QLabel that horizontally scrolls its text seamlessly when too wide,
     matching the 'Better It' main window's marquee effect.
@@ -787,7 +807,7 @@ class EditTagPage(QWidget):
         left_card = QFrame(); left_card.setObjectName("SettingsCard")
         left_card.setFixedWidth(145)
         ll = QVBoxLayout(left_card); ll.setContentsMargins(5, 10, 5, 10); ll.setSpacing(8)
-        self._list = QListWidget(); self._list.setObjectName("TagList")
+        self._list = TagListWidget(); self._list.setObjectName("TagList")
         self._list.setWordWrap(False)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -1008,8 +1028,14 @@ class EditTagPage(QWidget):
     def reload(self, select: str | None = None) -> None:
         self._list.blockSignals(True); self._list.clear()
         names = self._store.names()
-        for n in names:
+        for idx, n in enumerate(names):
             it = QListWidgetItem(n); it.setData(Qt.UserRole, n); it.setToolTip(n); self._list.addItem(it)
+            if idx < len(names) - 1:
+                sep = QListWidgetItem()
+                sep.setData(Qt.UserRole, None)
+                sep.setFlags(Qt.NoItemFlags)
+                sep.setSizeHint(QSize(0, 9))
+                self._list.addItem(sep)
         self._list.blockSignals(False)
         target = select if (select and select in names) else (names[0] if names else None)
         if target:
