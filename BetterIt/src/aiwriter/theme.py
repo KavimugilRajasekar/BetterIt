@@ -668,8 +668,8 @@ QPushButton#ViewToggle:hover {
 }
 
 QPushButton#ViewToggle:checked {
-    background-color: #1b5e20;
-    color: #ffffff;
+    background-color: #85bb8a;
+    color: #0a2e0a;
     border: 1.5px solid #0a0a0a;
 }
 

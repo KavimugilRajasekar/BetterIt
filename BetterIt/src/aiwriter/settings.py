@@ -972,6 +972,39 @@ def show_delete_confirm(parent, tag_name: str) -> bool:
     return dlg.exec() == QDialog.Accepted
 
 
+def show_delete_profile_confirm(parent, profile_name: str) -> bool:
+    """Compact delete confirmation for a profile space."""
+    dlg = ThemedDialog("Delete Profile", "", parent, width=360, height=200)
+    dlg._msg_lbl.hide()
+
+    text_widget = QWidget()
+    text_layout = QVBoxLayout(text_widget)
+    text_layout.setContentsMargins(0, 0, 0, 0)
+    text_layout.setSpacing(0)
+
+    msg_lbl = QLabel("Are you sure you want to delete:")
+    msg_lbl.setStyleSheet(
+        "color: #0a2e0a; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    msg_lbl.setWordWrap(True)
+    text_layout.addWidget(msg_lbl)
+
+    name_lbl = QLabel(f'"{profile_name}"')
+    name_lbl.setWordWrap(True)
+    name_lbl.setStyleSheet(
+        "color: #c0392b; font-size: 14px; font-weight: 700; font-family: 'Comfortaa';"
+    )
+    text_layout.addWidget(name_lbl)
+    dlg._root.insertWidget(1, text_widget)
+
+    confirm = QPushButton("Delete"); confirm.setObjectName("Danger")
+    confirm.setFixedHeight(36); confirm.setMinimumWidth(90)
+    confirm.clicked.connect(dlg.accept)
+    dlg._btn_layout.addWidget(confirm)
+
+    return dlg.exec() == QDialog.Accepted
+
+
 def show_themed_input(parent, title: str, label: str,
                       default_text: str = "", placeholder: str = "") -> tuple[str, bool]:
     dlg = ThemedDialog(title, "", parent, 440, 230)
@@ -1588,18 +1621,18 @@ class ProfileCardWidget(QFrame):
 
         key_row = QHBoxLayout(); key_row.setSpacing(8)
         self._key_edit = QLineEdit()
-        self._key_edit.setFixedHeight(38)
+        self._key_edit.setFixedHeight(44)
         self._key_edit.setStyleSheet(
-            "QLineEdit { border: 1px solid rgba(10,10,10,0.18); border-radius: 16px; "
-            "background: rgba(255,255,255,0.85); color: #0a1a0a; padding: 8px 14px; "
-            "font-size: 13px; font-family: 'Comfortaa'; } "
+            "QLineEdit { border: 1.5px solid rgba(10,10,10,0.25); border-radius: 16px; "
+            "background: rgba(240,245,240,0.95); color: #0a1a0a; padding: 8px 16px; "
+            "font-size: 15px; font-weight: 700; font-family: 'Comfortaa'; letter-spacing: 1px; } "
+            "QLineEdit:read-only { background: rgba(230,242,230,0.95); color: #0a2e0a; } "
             "QLineEdit:focus { border: 1.5px solid rgba(27,94,32,0.45); background:#fff; }"
         )
 
         if stored_key:
-            # Show masked: first 3 + dots + last 3
-            masked = self._mask_key(stored_key)
-            self._key_edit.setText(masked)
+            self._key_edit.setText(self._mask_key(stored_key))
+            self._key_edit.setCursorPosition(0)
             self._key_edit.setReadOnly(True)
             self._key_edit.setPlaceholderText("")
         else:
@@ -1835,10 +1868,12 @@ class ProfileCardWidget(QFrame):
 
     @staticmethod
     def _mask_key(key: str) -> str:
-        """Show first 3 + '•••••' + last 3 chars of an API key."""
-        if len(key) <= 8:
-            return "•" * len(key)
-        return key[:3] + "  •••••••  " + key[-3:]
+        last4 = key[-4:] if len(key) >= 4 else key
+        return f"sk-  •••••••••••••  {last4}"
+
+    def _masked_text_for_width(self, width: int) -> str:
+        raw = str(self._space_data.get("api_key", "") or "")
+        return self._mask_key(raw) if raw else ""
 
     def _commit_key(self) -> None:
         """Called on editingFinished — save the new raw key and switch back to masked display."""
@@ -1848,7 +1883,8 @@ class ProfileCardWidget(QFrame):
         if raw:
             self._store.update_key_space(self._space_name, api_key=raw)
             # Switch back to masked read-only display
-            self._key_edit.setText(self._mask_key(raw))
+            self._key_edit.setText(self._masked_text_for_width(self._key_edit.width()) or self._mask_key(raw))
+            self._key_edit.setCursorPosition(0)
             self._key_edit.setReadOnly(True)
 
     def _save_key(self) -> None:
@@ -2171,7 +2207,13 @@ class NewProfileCardWidget(QFrame):
     def _collapse(self) -> None:
         self._is_expanded = False
         self._animate_form(False)
-        QTimer.singleShot(270, lambda: self._open_btn.show())
+        btn = self._open_btn
+        def _safe_show():
+            try:
+                btn.show()
+            except RuntimeError:
+                pass
+        QTimer.singleShot(270, _safe_show)
 
     def _create(self) -> None:
         name = self._name_edit.text().strip()
@@ -2256,6 +2298,7 @@ class AIModelPage(QWidget):
         self._store.set_active_key_space_name(name); self.reload()
 
     def _delete_space(self, name: str) -> None:
+        if not show_delete_profile_confirm(self, name): return
         if self._store.delete_key_space(name): self.reload()
 
 
