@@ -36,6 +36,12 @@ All notable changes to Better It are documented here.
   (no Minimize)** and is application-modal; closing or returning from
   it brings the floating window — with its selected text — back so the
   user can polish or close it.
+* Installer now verifies every required component on every run —
+  BetterIt.exe, `version.txt` (must equal the kept/installed release),
+  README.txt / HOW-IT-WORKS.txt, the startup shortcut's target, and
+  leftover legacy installs — and repairs anything missing, stale, or
+  retargeted even when the version check says "already up to date";
+  a fresh verification report is printed after each install.
 
 ## [1.0.2] — 2026-12-10
 

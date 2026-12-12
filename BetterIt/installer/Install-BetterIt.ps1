@@ -13,9 +13,15 @@
        (https://github.com/KavimugilRajasekar/BetterIt/releases/latest).
 
     3. If BetterIt.exe is already installed:
-         a. Read the installed version via  --version.
+         a. Read the installed version by running  BetterIt.exe --version
+            (the exe answers --version before the single-instance guard,
+            so it works even while another instance is running).
          b. Compare it with the latest release tag.
-         c. Install only if an update is required.
+         c. Install only if an update is required — but ALWAYS verify every
+            required component (BetterIt.exe, version.txt, README.txt,
+            HOW-IT-WORKS.txt, startup shortcut target, legacy leftovers)
+            and repair anything missing or stale, even when the version is
+            already current.
 
     4. Install BetterIt.exe (per-user, no admin required) to
        %LOCALAPPDATA%\Programs\BetterIt\BetterIt.exe  together with
@@ -344,6 +350,109 @@ Press Ctrl+Space, then open Settings (gear icon) to configure:
 }
 
 # -----------------------------------------------------------------------------
+# Component verification & repair
+# -----------------------------------------------------------------------------
+
+function Get-ShortcutTarget {
+    param([string]$ShortcutPath)
+    try {
+        $wsh = New-Object -ComObject WScript.Shell
+        $sc  = $wsh.CreateShortcut($ShortcutPath)
+        return [string]$sc.TargetPath
+    } catch { return "" }
+}
+
+function Test-InstallComponents {
+    # Returns a hashtable describing which required install components are
+    # present AND current. Anything false here (or Legacy = true) is a
+    # candidate for repair. Compares version.txt against $script:KnownVersion,
+    # which the main flow sets to the release version being kept/installed.
+    $verFileOk = $false
+    if (Test-Path $VersionFile) {
+        try {
+            $v = (Get-Content $VersionFile -Raw).Trim() -replace "^[vV]", ""
+            if ($v -match "^\d+(\.\d+)+") {
+                $verFileOk = ($Matches[0] -eq $script:KnownVersion)
+            }
+        } catch { }
+    }
+    $docsOk = (Test-Path (Join-Path $InstallDir "README.txt")) -and
+              (Test-Path (Join-Path $InstallDir "HOW-IT-WORKS.txt"))
+
+    $shortcutOk = $false
+    if (Test-Path $StartupLnk) {
+        $shortcutOk = ((Get-ShortcutTarget $StartupLnk) -ieq $TargetExe)
+    }
+
+    $legacyPresent = (Test-Path $LegacyLnk)
+    foreach ($d in $LegacyDirs) {
+        if (Test-Path $d) { $legacyPresent = $true }
+    }
+
+    return @{
+        Exe         = (Test-Path $TargetExe)
+        VersionFile = $verFileOk
+        Docs        = $docsOk
+        Shortcut    = $shortcutOk
+        Legacy      = $legacyPresent   # true = stale leftovers present
+    }
+}
+
+function Invoke-ComponentRepair {
+    param([hashtable]$State, [string]$VersionToRecord)
+    $fixed = @()
+
+    if (-not $State.Docs) {
+        Write-Documentation
+        $fixed += "user documentation (README.txt, HOW-IT-WORKS.txt)"
+    }
+    if (-not $State.VersionFile) {
+        Set-Content -Path $VersionFile -Value $VersionToRecord -Encoding ASCII
+        $fixed += "version.txt"
+    }
+    if (-not $State.Shortcut) {
+        if (-not (Test-Path $StartupDir)) {
+            New-Item -ItemType Directory -Path $StartupDir -Force | Out-Null
+        }
+        Remove-Item $LegacyLnk -Force -ErrorAction SilentlyContinue
+        New-Shortcut `
+            -TargetPath       $TargetExe `
+            -ShortcutPath     $StartupLnk `
+            -WorkingDirectory $InstallDir `
+            -Description      "BetterIt - system-wide writing assistant"
+        $fixed += "startup shortcut"
+    }
+    if ($State.Legacy) {
+        Remove-LegacyInstall
+        $fixed += "legacy leftovers"
+    }
+    return ,$fixed
+}
+
+function Show-ComponentStatus {
+    param([string]$VersionToRecord)
+    $st = Test-InstallComponents
+
+    Write-Host ""
+    Write-Host "  Install verification:" -ForegroundColor White
+
+    $exeTxt = "[MISSING]"; if ($st.Exe)         { $exeTxt = "[OK]" }
+    Write-Host "    BetterIt.exe            $exeTxt"
+
+    $verTxt = "[STALE]";  if ($st.VersionFile)  { $verTxt = "[OK] (v$VersionToRecord)" }
+    Write-Host "    version.txt             $verTxt"
+
+    $docTxt = "[MISSING]"; if ($st.Docs)        { $docTxt = "[OK] (README.txt, HOW-IT-WORKS.txt)" }
+    Write-Host "    User documentation      $docTxt"
+
+    $lnkTxt = "[BROKEN]"; if ($st.Shortcut)     { $lnkTxt = "[OK]" }
+    Write-Host "    Startup shortcut        $lnkTxt"
+
+    $legTxt = "[PRESENT]"; if (-not $st.Legacy) { $legTxt = "[NONE]" }
+    Write-Host "    Legacy leftovers        $legTxt"
+}
+
+# -----------------------------------------------------------------------------
 # Main
 # -----------------------------------------------------------------------------
 
@@ -388,6 +497,8 @@ try {
 
     $latestTag = ($release.tag_name -replace "^[vV]", "").Trim()
     $latestVer = $latestTag
+    # Reference version used by the component verifier (version.txt content).
+    $script:KnownVersion = $latestVer
 
     # Find the BetterIt.exe asset in the release
     $asset = $release.assets |
@@ -420,10 +531,20 @@ try {
         Write-Host "  Latest release    : v$latestVer" -ForegroundColor White
 
         if (-not (Test-VersionGreater $latestVer $installedVer)) {
+            # Up to date — still verify every component and repair gaps
+            # (missing docs, stale version.txt, broken/missing startup
+            # shortcut, legacy leftovers) before exiting.
+            $state    = Test-InstallComponents
+            $repaired = Invoke-ComponentRepair -State $state -VersionToRecord $installedVer
+            if ($repaired.Count -gt 0) {
+                Write-Host ""
+                Write-Host "  [FIXED] Repaired: $($repaired -join ', ')." -ForegroundColor Yellow
+            }
+            Show-ComponentStatus -VersionToRecord $installedVer
+
             Write-Host ""
-            Write-Host "  BetterIt is already up to date. Nothing to install." -ForegroundColor Green
+            Write-Host "  BetterIt is already up to date. Nothing to download." -ForegroundColor Green
             Write-Host ""
-            if ($hasLegacy) { Remove-LegacyInstall }
             $run = Read-Host "  Launch BetterIt anyway? (Y/N)"
             if ($run -match "^[Yy]") {
                 Start-Process -FilePath $TargetExe -WorkingDirectory $InstallDir
@@ -436,10 +557,22 @@ try {
         Write-Host ""
         Write-Host "  A newer version is available. Updating..." -ForegroundColor Cyan
     }
-    elseif ($installedVer -and $hasLegacy -and -not $hasNewInstall) {
+    elseif ($hasNewInstall -and -not $installedVer) {
         Write-Host ""
-        Write-Host "  An older installation was found (v$installedVer, system location)." -ForegroundColor White
-        Write-Host "  Moving BetterIt to your user profile..." -ForegroundColor Cyan
+        Write-Host "  BetterIt.exe is present but its version could not be read." -ForegroundColor Yellow
+        Write-Host "  Reinstalling the latest release to repair it..." -ForegroundColor Cyan
+    }
+    elseif ($installedVer -and -not $hasNewInstall) {
+        if ($hasLegacy) {
+            Write-Host ""
+            Write-Host "  An older installation was found (v$installedVer, system location)." -ForegroundColor White
+            Write-Host "  Moving BetterIt to your user profile..." -ForegroundColor Cyan
+        }
+        else {
+            Write-Host ""
+            Write-Host "  An existing install is incomplete (missing BetterIt.exe)." -ForegroundColor Yellow
+            Write-Host "  Reinstalling to repair it..." -ForegroundColor Cyan
+        }
     }
     else {
         Write-Host ""
@@ -543,7 +676,20 @@ try {
     }
     Write-Host "  [OK] BetterIt will start automatically with Windows." -ForegroundColor Green
 
-    # -- Step 6: Finish ------------------------------------------------
+    # -- Step 6: Verify every installed component --------------------------
+    Write-Host ""
+    Write-Host "  > Verifying installed components..." -ForegroundColor Gray
+    $finalState = Test-InstallComponents
+    if (-not $finalState.Exe) {
+        throw "Verification failed: BetterIt.exe is missing after installation."
+    }
+    $fixedFinal = Invoke-ComponentRepair -State $finalState -VersionToRecord $latestVer
+    if ($fixedFinal.Count -gt 0) {
+        Write-Host "  [FIXED] Repaired during verification: $($fixedFinal -join ', ')." -ForegroundColor Yellow
+    }
+    Show-ComponentStatus -VersionToRecord $latestVer
+
+    # -- Step 7: Finish ------------------------------------------------
     Write-Host ""
     Write-Host "  Installation complete." -ForegroundColor Green
     Write-Host "  Version  : v$latestVer" -ForegroundColor White
