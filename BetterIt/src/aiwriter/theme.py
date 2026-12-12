@@ -263,7 +263,7 @@ QListWidget#TagList {
     background-color: transparent;
     border: none;
     padding: 2px;
-    font-family: 'Comfortaa';
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
     outline: none;
 }
 
@@ -275,12 +275,13 @@ QListWidget#TagList QScrollBar:vertical {
 
 QListWidget#TagList::item {
     color: #0a2e0a;
-    padding: 12px 4px;
+    padding: 6px 4px;
     border-radius: 12px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    margin-bottom: 6px;
+    margin-bottom: 2px;
     border: 1.5px solid transparent;
+    font-family: 'Playwrite US Modern', 'Comfortaa', sans-serif;
 }
 
 QListWidget#TagList::item:hover {
