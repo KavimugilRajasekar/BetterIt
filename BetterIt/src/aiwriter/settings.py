@@ -639,6 +639,96 @@ class QuickReplaceToast(QFrame):
         return QuickReplaceToast(parent_window, message)
 
 
+class QRErrorToast(QWidget):
+    """
+    A large, polished, screen-level toast for Quick Replace errors.
+    Appears centered on screen, auto-dismisses after 2 seconds with a fade-out.
+    No parent window needed — it's a top-level tool window.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setFixedWidth(420)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(10)
+
+        # Pencil icon + title row
+        top_row = QHBoxLayout(); top_row.setSpacing(12)
+
+        icon_lbl = QLabel()
+        pencil_path = get_resource_path("assets/pencil.png")
+        if os.path.exists(pencil_path):
+            pix = QPixmap(pencil_path).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            icon_lbl.setPixmap(pix)
+        else:
+            icon_lbl.setText("✏")
+            icon_lbl.setStyleSheet("font-size: 22px; color: #ffffff;")
+        icon_lbl.setFixedWidth(32)
+        top_row.addWidget(icon_lbl)
+
+        title_lbl = QLabel("Quick Replace Failed")
+        title_lbl.setStyleSheet(
+            "color: #ffffff; font-size: 15px; font-weight: 800;"
+            " font-family: 'Comfortaa', sans-serif;"
+        )
+        top_row.addWidget(title_lbl, 1)
+        layout.addLayout(top_row)
+
+        # Message
+        msg_lbl = QLabel(message)
+        msg_lbl.setWordWrap(True)
+        msg_lbl.setStyleSheet(
+            "color: #e0e0e0; font-size: 13px; font-weight: 500;"
+            " font-family: 'Comfortaa', sans-serif; padding-left: 44px;"
+        )
+        layout.addWidget(msg_lbl)
+
+        self.adjustSize()
+
+        # Center on screen
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            screen.center().x() - self.width() // 2,
+            screen.center().y() - self.height() // 2,
+        )
+
+        # Opacity effect for fade
+        self._effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self._effect)
+        self._effect.setOpacity(1.0)
+
+        # Fade out at 600ms, close at 1000ms
+        self._fade = QVariantAnimation(self)
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.setDuration(400)
+        self._fade.setEasingCurve(QEasingCurve.InQuad)
+        self._fade.valueChanged.connect(lambda v: self._effect.setOpacity(float(v)))
+        self._fade.finished.connect(self.close)
+        QTimer.singleShot(1600, self._fade.start)
+
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect(), 20, 20)
+        painter.setBrush(QBrush(QColor("#1a1a1a")))
+        painter.setPen(QPen(QColor("#444444"), 1.5))
+        painter.drawPath(path)
+        painter.end()
+
+    @staticmethod
+    def show_on_screen(message: str) -> "QRErrorToast":
+        return QRErrorToast(message)
+
+
 class ExpandOverlay(QFrame):
     """
     Animated overlay that expands the Instructions editor to fill the settings
