@@ -1,6 +1,6 @@
 # Better It
 
-A system-wide writing assistant for Windows. Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
+> **v1.0.4** — Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
 
 > Curious about how the source is designed, or want to build it yourself?
 > See the **[Source & Architecture Guide](BetterIt/README.md)** inside the [`BetterIt/`](BetterIt) directory.
@@ -79,10 +79,29 @@ You can configure options such as the API settings, model, and hotkey from the a
 
 1. Select text in any application.
 2. Press **Ctrl+Space**.
-3. Click **Correct Grammar**.
-4. Review the corrected text.
-5. Click **Replace** to paste the improved text back into the original application.
+3. Pick a tag (transformation style) and click **Correct**.
+4. Review the improved text.
+5. Click **Replace** to paste it back into the original application.
 6. Press **Esc** to dismiss the window.
+
+### Quick Replace mode
+
+Enable **Quick Replace** in Settings → General to skip the floating window entirely.
+Select text, press **Ctrl+Space**, and BetterIt silently transforms and pastes it back
+in one step. If the AI returns an error, a 2-second toast appears centered on screen
+showing the actual reason from the API — not a generic message.
+
+### Settings
+
+Open Settings with **Ctrl+Space** when no text is selected, or via the ⚙ button in the
+floating window. Settings has four pages:
+
+| Page | What you can do |
+| --- | --- |
+| **Edit Tags** | Create, rename, and delete transformation tags. Each tag has a name and a Markdown instruction prompt. The Markdown tab renders a live preview using the `markdown` package. |
+| **General** | Set the default tag, toggle Always on Top, toggle Quick Replace. |
+| **AI Model** | Manage profile spaces — each with its own API key (masked `sk-  •••••••••••••  {last4}`) and list of models. Test any model's reachability live. |
+| **About** | Version info, execution pipeline diagram, tips & shortcuts. |
 
 ## Application Pipeline
 

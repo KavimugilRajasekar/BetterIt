@@ -1,4 +1,4 @@
-# Contributing to AI Writer
+# Contributing to Better It
 
 We welcome contributions to Better It. Whether you are fixing a bug, adding a feature, or improving documentation, your help is appreciated.
 

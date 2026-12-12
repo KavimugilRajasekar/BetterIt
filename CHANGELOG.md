@@ -4,24 +4,39 @@ All notable changes to Better It are documented here.
 
 ## [1.0.4] — 2026-12-12
 
-### Changed
-* **Settings — Edit Tags page:** tag list now uses a custom delegate with
-  word-wrap and `TextWrapAnywhere` so long names and single long words
-  always wrap to the next row instead of being truncated with `…`.
-  Separator lines between tags are drawn via a custom `TagListWidget`
-  paintEvent. Tag names use the Playwrite US Modern brand font.
-* **Settings — Edit Tags page:** Instructions Markdown preview now uses
-  the `markdown` Python package (with `fenced_code`, `tables`, `nl2br`,
-  `sane_lists` extensions) rendered as styled HTML, replacing Qt's
-  built-in `setMarkdown`. Code blocks get a visible green-tinted
-  background with a left accent bar.
-* **Settings — Edit Tags page:** Delete confirmation dialog redesigned —
-  compact 360×200 popup with "Delete Tag" title bar, message and tag
-  name flush together, single Delete button (no Cancel).
-* **Settings — General page:** "General Preferences" heading uses a new
-  `PageTitle` style (Playwrite US Modern, 20px, 800 weight).
-* **Settings — AI Model page:** "Add Model" button icon removed.
+### Added
+* **Quick Replace error toast (`QRErrorToast`)** — a polished screen-centered
+  toast replaces the tiny pencil-pill error display. Shows `pencil.png` icon,
+  the actual error reason from the API (not a generic label), and auto-dismisses
+  with a fade after 2 seconds.
+* **Delete Profile confirmation popup** — same compact themed dialog pattern
+  as the tag delete: "Delete Profile" title bar, profile name in red, single
+  Delete button.
 * `markdown>=3.4` added to project dependencies.
+
+### Changed
+* **Settings — Edit Tags page:**
+  * Tag list uses a custom `TagItemDelegate` with `TextWordWrap | TextWrapAnywhere`
+    — long names and single long words wrap to the next row, never truncated with `…`.
+  * Separator lines between tags drawn via `TagListWidget.paintEvent`.
+  * Tag names use Playwrite US Modern brand font.
+  * Selected tag colour lightened to `#5a9e60`.
+  * Raw/Markdown toggle checked colour lightened to `#85bb8a` (lighter than selected tag).
+  * Instructions Markdown preview rendered via the `markdown` package as styled
+    HTML (extensions: `fenced_code`, `tables`, `nl2br`, `sane_lists`). Code blocks
+    get a green-tinted background with a 4px left accent bar.
+  * Delete confirmation redesigned — compact 360×200 popup, message and tag name
+    flush together (zero spacing), single Delete button, no Cancel.
+* **Settings — General page:** "General Preferences" heading uses `PageTitle`
+  style (Playwrite US Modern, 20px, 800 weight).
+* **Settings — AI Model page:**
+  * "Add Model" button icon removed.
+  * "AI Profile Spaces & Models" heading uses `PageTitle` style.
+  * API key masked as `sk-  •••••••••••••  {last4}` — larger field (44px),
+    15px bold Comfortaa, green-tinted read-only background.
+  * Delete profile triggers a confirmation popup before removal.
+* **Quick Replace errors** now show the real API/LLM reason instead of
+  generic mapped strings. Jumbled-word result shown as a human-readable sentence.
 
 ## [1.0.3] — 2026-12-12
 

@@ -1481,9 +1481,6 @@ class EditTagPage(QWidget):
 class GeneralSettingsPage(QWidget):
     tags_changed = Signal()
 
-class GeneralSettingsPage(QWidget):
-    tags_changed = Signal()
-
     def __init__(self, tag_store: TagStore, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._store = tag_store
