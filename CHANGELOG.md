@@ -2,6 +2,41 @@
 
 All notable changes to Better It are documented here.
 
+## [1.0.3] — 2026-12-12
+
+### Fixed
+* **Single-instance enforcement actually works now.** The old mutex
+  "already exists" check read `GetLastError()` through ctypes in the
+  documented-unreliable way, so a second launch — including the common
+  `python run.py` alongside `BetterIt.exe` pair — randomly believed it
+  was the first instance and both kept running. Detection now uses
+  `WinDLL(..., use_last_error=True)` with explicit 64-bit-safe
+  prototypes, launches reliably find and stop the previous instance
+  (PID record verified by image name + creation time, `BetterIt.exe`
+  process scan that never touches the launcher's own parent/child
+  tree, and a strict last-resort command-line match for dev-mode
+  `run.py` runners), and an unstoppable (e.g. elevated) instance now
+  ends the new launch with a clear error dialog instead of running a
+  duplicate.
+* Crash on the floating window's expand buttons: `ExpandOverlay` was
+  called with the pre-refactor `target_edit=` keyword. The overlay now
+  also supports single-editor (raw-only) mode used by the Original and
+  Improved panes.
+* Held `Ctrl+Space` auto-repeat could fire the hotkey twice (debounce
+  raised to 0.8 s).
+
+### Changed
+* **Hotkey is fully disabled while any BetterIt UI is open:** the
+  floating window, Settings (standalone or opened from the floating
+  window), and Settings minimized into the floating pencil ball all
+  block the hotkey until closed.
+* Bare hotkey with nothing selected always opens standalone Settings
+  (Minimize + Close); it no longer resurrects a leftover text window.
+* Settings opened from the floating window shows **Return + Close
+  (no Minimize)** and is application-modal; closing or returning from
+  it brings the floating window — with its selected text — back so the
+  user can polish or close it.
+
 ## [1.0.2] — 2026-12-10
 
 ### Changed
