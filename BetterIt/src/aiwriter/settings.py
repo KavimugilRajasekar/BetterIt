@@ -2219,7 +2219,7 @@ class AIModelPage(QWidget):
                     w._cancel_all_tests()
                 w.deleteLater()
 
-        hdr = QLabel("AI Profile Spaces & Models"); hdr.setObjectName("SectionLabel")
+        hdr = QLabel("AI Profile Spaces & Models"); hdr.setObjectName("PageTitle")
         self._layout.addWidget(hdr)
 
         spaces = self._store.get_key_spaces()
