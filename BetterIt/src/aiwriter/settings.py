@@ -1978,15 +1978,14 @@ class AboutPage(QWidget):
         hl = QVBoxLayout(hero); hl.setContentsMargins(20, 16, 20, 16); hl.setSpacing(8)
         hr = QHBoxLayout()
         hn = QLabel("Better It"); hn.setObjectName("AboutHeroLabel"); hr.addWidget(hn)
+        hv = QLabel(f"v{__version__}"); hv.setObjectName("AboutHeroLabel")
+        hr.addWidget(hv)
         hr.addStretch(1)
-        hb = QLabel("AI Writing Companion")
-        hb.setStyleSheet("background:#1b5e20;color:#fff;border-radius:12px;padding:4px 12px;"
-                         "font-weight:700;font-size:11px;font-family:'Comfortaa';")
-        hr.addWidget(hb); hl.addLayout(hr)
+        hl.addLayout(hr)
         ht = QLabel("Select any text on screen, tap a shortcut, transform your words.")
         ht.setObjectName("SubLabel"); ht.setWordWrap(True); hl.addWidget(ht)
-        hv = QLabel(f"BetterIt v{__version__}  •  OpenRouter  •  PySide6")
-        hv.setObjectName("AboutVersion"); hl.addWidget(hv)
+        hv2 = QLabel(f"BetterIt v{__version__}  •  OpenRouter  •  PySide6")
+        hv2.setObjectName("AboutVersion"); hl.addWidget(hv2)
         cl.addWidget(hero)
 
         # Pipeline
