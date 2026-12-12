@@ -1421,7 +1421,7 @@ class ProfileCardWidget(QFrame):
             "background: rgba(255,255,255,0.85); color: #1b5e20; font-weight: 700; font-size: 12px; padding: 4px 12px; } "
             "QPushButton:hover { border: 1.5px solid rgba(27,94,32,0.45); background: rgba(237,250,237,0.95); }"
         )
-        add_btn.setIcon(_svg_icon("add_folder", "#1b5e20", 14)); add_btn.setIconSize(QSize(14, 14))
+        add_btn.setIcon(QIcon()); add_btn.setIconSize(QSize(0, 0))
         add_btn.clicked.connect(self._add_model)
         add_row.addWidget(add_btn)
         root.addLayout(add_row)
