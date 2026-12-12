@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QStyle,
+    QStyledItemDelegate,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -82,9 +83,96 @@ POPUP_CORNER_RADIUS = 24
 # Custom Widgets
 # ---------------------------------------------------------------------------
 
+class TagItemDelegate(QStyledItemDelegate):
+    """Item delegate that word-wraps tag names and never elides."""
+
+    def sizeHint(self, option, index) -> QSize:
+        # Separator items
+        if not (index.flags() & Qt.ItemIsEnabled):
+            return QSize(option.rect.width() or 100, 1)
+        text = index.data(Qt.DisplayRole) or ""
+        fm = option.fontMetrics
+        available_w = max(option.rect.width() - 10, 60)
+        rect = fm.boundingRect(
+            0, 0, available_w, 0,
+            Qt.TextWordWrap | Qt.AlignLeft,
+            text,
+        )
+        return QSize(available_w, rect.height() + 14)
+
+    def paint(self, painter, option, index) -> None:
+        # Separator — let the list widget's paintEvent draw the line
+        if not (index.flags() & Qt.ItemIsEnabled):
+            return
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        # Background (selected / hover / normal)
+        is_selected = bool(option.state & QStyle.State_Selected)
+        is_hover    = bool(option.state & QStyle.State_MouseOver)
+        rect = option.rect.adjusted(2, 1, -2, -1)
+
+        if is_selected:
+            painter.setBrush(QBrush(QColor("#5a9e60")))
+            painter.setPen(QPen(QColor("#0a0a0a"), 1.5))
+        elif is_hover:
+            painter.setBrush(QBrush(QColor(168, 213, 168, 90)))
+            painter.setPen(QPen(QColor("#0a0a0a"), 1, Qt.DotLine))
+        else:
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(Qt.NoPen)
+
+        painter.drawRoundedRect(rect, 10, 10)
+
+        # Text
+        text_color = QColor("#ffffff") if is_selected else QColor("#0a2e0a")
+        painter.setPen(text_color)
+        font = option.font
+        painter.setFont(font)
+        text_rect = rect.adjusted(6, 5, -6, -5)
+        painter.drawText(
+            text_rect,
+            Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignVCenter,
+            index.data(Qt.DisplayRole) or "",
+        )
+        painter.restore()
+
+
 class TagListWidget(QListWidget):
     """QListWidget that draws a faint divider line for separator items
-    (items with Qt.UserRole == None and Qt.NoItemFlags)."""
+    (items with Qt.UserRole == None and Qt.NoItemFlags), and auto-sizes
+    each item's height to fit wrapped text."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setResizeMode(QListWidget.Adjust)
+        self.setItemDelegate(TagItemDelegate(self))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_item_sizes()
+
+    def _update_item_sizes(self):
+        fm = self.fontMetrics()
+        available_w = self.viewport().width() - 10  # subtract padding
+        for i in range(self.count()):
+            it = self.item(i)
+            if not it:
+                continue
+            # Separator items stay at 1px
+            if not (it.flags() & Qt.ItemIsEnabled):
+                it.setSizeHint(QSize(available_w, 1))
+                continue
+            # Compute wrapped text height
+            text = it.text()
+            rect = fm.boundingRect(
+                0, 0, available_w, 0,
+                Qt.TextWordWrap | Qt.AlignLeft,
+                text
+            )
+            height = rect.height() + 16  # 8px top + 8px bottom padding
+            it.setSizeHint(QSize(available_w, height))
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -808,7 +896,8 @@ class EditTagPage(QWidget):
         left_card.setFixedWidth(145)
         ll = QVBoxLayout(left_card); ll.setContentsMargins(5, 10, 5, 10); ll.setSpacing(8)
         self._list = TagListWidget(); self._list.setObjectName("TagList")
-        self._list.setWordWrap(False)
+        self._list.setWordWrap(True)
+        self._list.setTextElideMode(Qt.ElideNone)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.itemSelectionChanged.connect(self._on_selection_changed)
@@ -1038,6 +1127,7 @@ class EditTagPage(QWidget):
                 self._list.addItem(sep)
         self._list.blockSignals(False)
         target = select if (select and select in names) else (names[0] if names else None)
+        self._list._update_item_sizes()
         if target:
             for i in range(self._list.count()):
                 it = self._list.item(i)
@@ -1091,20 +1181,8 @@ class EditTagPage(QWidget):
             self._long_tag_text.stop()
             return
 
-        text = it.text()
-        if len(text.split()) > 12:
-            self._long_tag_text.setText(text)
-
-            rect = self._list.visualRect(it)
-            pos = self._list.mapTo(self, rect.topLeft())
-            self._long_tag_container.move(pos.x() + 160, pos.y())
-            self._long_tag_container.show()
-            self._long_tag_container.raise_()
-
-            self._long_tag_text.start()
-        else:
-            self._long_tag_container.hide()
-            self._long_tag_text.stop()
+        self._long_tag_container.hide()
+        self._long_tag_text.stop()
 
     def _on_new(self):
         # Open a draft BEFORE clearing the selection, so the selection-changed
