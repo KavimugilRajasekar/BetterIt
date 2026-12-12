@@ -776,6 +776,9 @@ class EditTagPage(QWidget):
         self._current_name: str | None = None
         self._saved_name: str | None = None
         self._saved_prompt: str | None = None
+        # True while the '+ New Tag' draft form is open (panel must stay
+        # editable even though no list item is selected).
+        self._draft_mode: bool = False
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -822,7 +825,25 @@ class EditTagPage(QWidget):
         layout.addLayout(left_vbox)
 
         right_card = QFrame(); right_card.setObjectName("SingleWhiteCard")
-        rl = QVBoxLayout(right_card); rl.setContentsMargins(16, 16, 16, 16); rl.setSpacing(10)
+        self._right_card = right_card
+        card_lay = QVBoxLayout(right_card)
+        card_lay.setContentsMargins(16, 16, 16, 16); card_lay.setSpacing(10)
+
+        # Empty / no-selection state: the only thing shown when no tag is
+        # selected — the whole editor form below is hidden and disabled, so
+        # nothing on the panel is tappable until a tag is picked or a
+        # '+ New Tag' draft is started.
+        self._hint_lbl = QLabel("Select a tag on the left — or click '+ New Tag' to create one.")
+        self._hint_lbl.setObjectName("SubLabel")
+        self._hint_lbl.setAlignment(Qt.AlignCenter)
+        self._hint_lbl.setWordWrap(True)
+        card_lay.addWidget(self._hint_lbl, 1)
+        self._hint_lbl.hide()
+
+        form = QWidget()
+        self._form = form
+        rl = QVBoxLayout(form); rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(10)
+        card_lay.addWidget(form, 1)
 
         name_row = QHBoxLayout()
         name_row.setSpacing(4)
@@ -922,6 +943,37 @@ class EditTagPage(QWidget):
         )
         overlay.animate_expand()
 
+    def _set_panel_state(self, *, editing: bool, hint: str = "") -> None:
+        """Show the editor form (editing=True) or the greyed-out empty state.
+
+        In the empty state every editor control is hidden and the card is
+        disabled — no taps land anywhere on the panel — and a centered hint
+        guides the user to the next action instead.
+        """
+        self._form.setVisible(editing)
+        self._right_card.setEnabled(editing)
+        self._hint_lbl.setVisible(not editing)
+        if hint:
+            self._hint_lbl.setText(hint)
+        if not editing:
+            self._draft_mode = False
+            self._current_name = None
+            self._saved_name = ""
+            self._saved_prompt = ""
+            self._name_edit.blockSignals(True)
+            self._prompt_edit.blockSignals(True)
+            self._name_edit.clear()
+            self._prompt_edit.clear()
+            self._preview.clear()
+            self._name_edit.blockSignals(False)
+            self._prompt_edit.blockSignals(False)
+            self._name_dot.hide()
+            self._prompt_dot.hide()
+            self._save_btn.setEnabled(False)
+            self._del_btn.setEnabled(False)
+            self._long_tag_container.hide()
+            self._long_tag_text.stop()
+
     def _check_dirty(self) -> None:
         curr_n = self._name_edit.text().strip()
         curr_p = self._prompt_edit.toPlainText().strip()
@@ -966,13 +1018,21 @@ class EditTagPage(QWidget):
                 if it.data(Qt.UserRole) == target:
                     self._list.setCurrentItem(it); self._on_select(target); break
         else:
-            self._on_new()
+            # No tags at all: grey the panel out and guide the user to
+            # '+ New Tag' instead of silently offering an editable form.
+            self._list.clearSelection(); self._list.setCurrentRow(-1)
+            self._set_panel_state(
+                editing=False,
+                hint="No tags yet.\nClick '+ New Tag' below to create your first tag.",
+            )
 
     def _on_select(self, _):
         it = self._list.currentItem()
         if not it: return
         n = it.data(Qt.UserRole)
         if not n: return
+        self._draft_mode = False
+        self._set_panel_state(editing=True)
         self._current_name = n
         self._name_edit.blockSignals(True)
         self._prompt_edit.blockSignals(True)
@@ -989,7 +1049,18 @@ class EditTagPage(QWidget):
 
     def _on_selection_changed(self):
         it = self._list.currentItem()
-        if not it:
+        # A list keeps a "current" item even when the selection is cleared
+        # (e.g. the user clicked empty space in the list), so test the
+        # actual selection too.
+        if not it or not self._list.selectedItems():
+            # Selection lost (user clicked empty list space, or the last tag
+            # was removed): collapse the panel to the greyed-out hint state —
+            # unless a '+ New Tag' draft is intentionally open.
+            if not self._draft_mode:
+                self._set_panel_state(
+                    editing=False,
+                    hint="Select a tag on the left — or click '+ New Tag' to create one.",
+                )
             self._long_tag_container.hide()
             self._long_tag_text.stop()
             return
@@ -1010,6 +1081,10 @@ class EditTagPage(QWidget):
             self._long_tag_text.stop()
 
     def _on_new(self):
+        # Open a draft BEFORE clearing the selection, so the selection-changed
+        # handler leaves the panel enabled for this intentional empty form.
+        self._draft_mode = True
+        self._set_panel_state(editing=True)
         self._list.clearSelection(); self._list.setCurrentRow(-1)
         self._current_name = None
         self._name_edit.blockSignals(True)
