@@ -4,7 +4,10 @@ worker, and the clipboard paste-back into a single end-to-end loop.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+import threading
+import webbrowser
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -12,10 +15,12 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot, Qt
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from . import clipboard, llm
+from . import __version__, clipboard, llm
 from .hotkey import GlobalHotkey
-from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast
-from .single_instance import ensure_single_instance
+from .protector import check_sensitive_input
+from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast, UpdateToast
+from .single_instance import ensure_single_instance, release_single_instance
+from .updater import check_for_update
 from .window import FloatingWindow, load_fonts
 
 
@@ -49,6 +54,8 @@ class GrammarWorker(QObject):
 class AIWriterApp(QObject):
     """Owns the QApplication, the floating window, and the hotkey listener."""
 
+    _update_found = Signal(str, str)  # (latest_version, release_url)
+
     def __init__(self) -> None:
         super().__init__()
         # Enforce single instance — kills any previous BetterIt process.
@@ -67,7 +74,12 @@ class AIWriterApp(QObject):
                 file=sys.stderr,
             )
 
+        if os.name == "nt":
+            self._register_windows_app_id()
+
         self._qt = QApplication(sys.argv)
+        self._qt.setApplicationName("BetterIt")
+        self._qt.setApplicationDisplayName("BetterIt")
         self._qt.setQuitOnLastWindowClosed(False)  # tray-only lifecycle
 
         # Load bundled typography cleanly on start
@@ -87,9 +99,15 @@ class AIWriterApp(QObject):
         self._floating_open: bool = False  # True while FloatingWindow itself is visible
         self._active_qr_loader: Optional[QWidget] = None
 
+        # Startup update-check state (daemon thread so shutdown never blocks/crashes)
+        self._shutting_down: bool = False
+        self._update_url: str = ""
+        self._update_found.connect(self._on_update_available, Qt.ConnectionType.QueuedConnection)
+
         self._setup_tray()
         self._connect_signals()
         self._hotkey.start()
+        QTimer.singleShot(2500, self._start_update_check)
 
     # -- Wiring ------------------------------------------------------------
 
@@ -103,10 +121,24 @@ class AIWriterApp(QObject):
         self._tray.setToolTip("BetterIt AI Writer")
 
         menu = QMenu()
-        quit_action = QAction("Quit BetterIt", menu)
+        self._open_settings_action = QAction("Open Settings", menu)
+        self._open_settings_action.triggered.connect(self._open_settings_from_tray)
+        menu.addAction(self._open_settings_action)
+
+        restart_action = QAction("Re-Start", menu)
+        restart_action.triggered.connect(self._restart)
+        menu.addAction(restart_action)
+
+        menu.addSeparator()
+
+        quit_action = QAction("Quit", menu)
         quit_action.triggered.connect(self._quit)
         menu.addAction(quit_action)
+
+        menu.aboutToShow.connect(self._sync_tray_menu_state)
+        self._tray_menu = menu
         self._tray.setContextMenu(menu)
+        self._tray.messageClicked.connect(self._on_tray_message_clicked)
         self._tray.show()
 
     def _connect_signals(self) -> None:
@@ -128,10 +160,33 @@ class AIWriterApp(QObject):
     @Slot()
     def _on_settings_opened(self) -> None:
         self._settings_open = True
+        self._sync_tray_menu_state()
 
     @Slot()
     def _on_settings_closed(self) -> None:
         self._settings_open = False
+        self._sync_tray_menu_state()
+
+    def _is_settings_open(self) -> bool:
+        """Return True if Settings (or its minimized pencil ball) is currently open."""
+        sw = getattr(self._window, "_settings_window", None)
+        if sw is not None and sw.isVisible():
+            return True
+        if sw is not None and getattr(sw, "_ball", None) is not None and sw._ball.isVisible():
+            return True
+        return bool(self._settings_open)
+
+    @Slot()
+    def _sync_tray_menu_state(self) -> None:
+        """Disable 'Open Settings' in the tray menu when Settings is already open."""
+        if hasattr(self, "_open_settings_action"):
+            self._open_settings_action.setEnabled(not self._is_settings_open())
+
+    @Slot()
+    def _open_settings_from_tray(self) -> None:
+        if self._is_settings_open():
+            return
+        self._window.reopen()
 
     @Slot()
     def _on_floating_opened(self) -> None:
@@ -166,6 +221,17 @@ class AIWriterApp(QObject):
             selected = clipboard.read_selected()
         except Exception as exc:
             self._window.show_error(f"Could not read selection: {exc}")
+            return
+
+        # Protective layer: stop before opening the UI or calling the AI if a
+        # .env file or secret credentials were accidentally selected.
+        dropped_files = clipboard.get_clipboard_files()
+        win_title = clipboard.get_window_title(self._source_hwnd)
+        block_reason = check_sensitive_input(
+            selected, file_paths=dropped_files, window_title=win_title
+        )
+        if block_reason:
+            QRErrorToast.show_on_screen(block_reason, title="Protected — Stopped")
             return
 
         if not selected or not selected.strip():
@@ -369,10 +435,121 @@ class AIWriterApp(QObject):
             if target == self._active_qr_loader:
                 self._active_qr_loader = None
 
-    def _quit(self) -> None:
+    def _start_update_check(self) -> None:
+        """Check GitHub Releases once on startup in a daemon background thread."""
+        if self._shutting_down:
+            return
+
+        def _worker() -> None:
+            result = check_for_update()
+            if result is not None and not self._shutting_down:
+                latest_version, release_url = result
+                self._update_found.emit(latest_version, release_url)
+
+        threading.Thread(target=_worker, name="BetterIt-UpdateCheck", daemon=True).start()
+
+    def _register_windows_app_id(self) -> None:
+        """Register a per-user AppUserModelID so Windows 10/11 allows tray toasts."""
+        app_id = "BetterIt.AIWriter"
+        try:
+            import ctypes
+            import winreg
+            from . import get_resource_path
+
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER,
+                rf"Software\Classes\AppUserModelId\{app_id}",
+            ) as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "BetterIt")
+                icon_path = get_resource_path("assets/pencil.png")
+                if os.path.exists(icon_path):
+                    winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon_path)
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        except Exception:
+            pass
+
+    @Slot(str, str)
+    def _on_update_available(self, latest_version: str, release_url: str) -> None:
+        """Show a native system tray notification and an update toast when a newer release exists."""
+        if self._shutting_down:
+            return
+        self._update_url = release_url
+        try:
+            if hasattr(self, "_tray") and QSystemTrayIcon.supportsMessages():
+                self._tray.showMessage(
+                    "BetterIt Update Available",
+                    f"Version v{latest_version} is available (you have v{__version__}). "
+                    "Click to open BetterIt on GitHub.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    8000,
+                )
+        except Exception:
+            pass
+        try:
+            UpdateToast.show_update(latest_version, __version__, release_url)
+        except Exception:
+            pass
+
+    @Slot()
+    def _on_tray_message_clicked(self) -> None:
+        if self._update_url:
+            try:
+                webbrowser.open(self._update_url)
+            except Exception:
+                pass
+
+    def _shutdown_resources(self) -> None:
+        """Stop workers, hotkey listener, tray icon, and single-instance mutex."""
+        self._shutting_down = True
         self._cleanup_worker()
         self._cleanup_qr_worker()
         self._hotkey.stop()
+        if hasattr(self, "_tray"):
+            self._tray.hide()
+        release_single_instance()
+
+    def _quit(self) -> None:
+        self._shutdown_resources()
+        self._qt.quit()
+
+    @Slot()
+    def _restart(self) -> None:
+        """Auto-quit the current instance and spawn a fresh BetterIt process."""
+        self._shutdown_resources()
+
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable]
+        else:
+            entry = (
+                os.path.abspath(sys.argv[0])
+                if sys.argv and sys.argv[0]
+                else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "run.py"))
+            )
+            cmd = [sys.executable, entry]
+
+        env = os.environ.copy()
+        for var in ("_MEIPASS2", "_PYI_ARCHIVE_FILE", "_PYI_SPLASH_IPC"):
+            env.pop(var, None)
+
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = (
+                getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            )
+
+        try:
+            subprocess.Popen(
+                cmd,
+                env=env,
+                close_fds=True,
+                creationflags=creationflags,
+            )
+        except Exception as exc:
+            QRErrorToast.show_on_screen(f"Could not restart BetterIt: {exc}", title="Restart Failed")
+            return
+
         self._qt.quit()
 
     # -- Entry point -------------------------------------------------------

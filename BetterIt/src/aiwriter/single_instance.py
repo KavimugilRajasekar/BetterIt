@@ -426,3 +426,14 @@ def ensure_single_instance() -> None:
         "(it may have been started with administrator rights). "
         "Quit it from its tray icon, then start BetterIt again."
     )
+
+
+def release_single_instance() -> None:
+    """Release the single-instance mutex so a restarted process can acquire it."""
+    handle = globals().pop("_MUTEX_HANDLE", None)
+    if handle:
+        try:
+            _kernel32.CloseHandle(handle)
+        except Exception:
+            pass
+    globals()["_INSTANCE_CHECKED"] = False

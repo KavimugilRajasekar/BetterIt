@@ -8,8 +8,10 @@ from typing import Any
 import requests
 
 try:
+    from .protector import check_sensitive_input
     from .tag_store import TagStore
 except ImportError:
+    from protector import check_sensitive_input
     from tag_store import TagStore
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -84,6 +86,10 @@ def transform_text(
     text = (text or "").strip()
     if not text:
         raise GrammarError("No text provided to transform.")
+
+    block_reason = check_sensitive_input(text)
+    if block_reason:
+        raise GrammarError(block_reason)
 
     store = TagStore()
     api_key = (api_key or store.get_active_api_key() or "").strip()

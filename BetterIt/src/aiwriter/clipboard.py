@@ -17,11 +17,13 @@ import pyperclip
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
+shell32 = ctypes.windll.shell32
 
 VK_CONTROL = 0x11
 VK_V = 0x56
 KEYEVENTF_KEYUP = 0x0002
 CF_UNICODETEXT = 13
+CF_HDROP = 15
 
 # Make keybd_event argument types explicit so 64-bit Python doesn't get confused.
 user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
@@ -32,6 +34,27 @@ user32.GetForegroundWindow.restype = wintypes.HWND
 
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.SetForegroundWindow.restype = wintypes.BOOL
+
+user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+user32.GetWindowTextLengthW.restype = ctypes.c_int
+
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
+
+user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+
+user32.OpenClipboard.argtypes = [wintypes.HWND]
+user32.OpenClipboard.restype = wintypes.BOOL
+
+user32.CloseClipboard.argtypes = []
+user32.CloseClipboard.restype = wintypes.BOOL
+
+user32.GetClipboardData.argtypes = [wintypes.UINT]
+user32.GetClipboardData.restype = wintypes.HANDLE
+
+shell32.DragQueryFileW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPWSTR, wintypes.UINT]
+shell32.DragQueryFileW.restype = wintypes.UINT
 
 # --- Tiny helpers -----------------------------------------------------------
 
@@ -57,6 +80,48 @@ def _send_combo(*virtual_keys: int) -> None:
 def get_foreground_hwnd() -> int:
     """Return the handle of the window the user is currently looking at."""
     return user32.GetForegroundWindow()
+
+
+def get_window_title(hwnd: int) -> str:
+    """Return the title of *hwnd*, or an empty string if unavailable."""
+    if not hwnd:
+        return ""
+    try:
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        return buf.value or ""
+    except Exception:
+        return ""
+
+
+def get_clipboard_files() -> list[str]:
+    """Return file paths currently on the clipboard (CF_HDROP), if any."""
+    try:
+        if not user32.IsClipboardFormatAvailable(CF_HDROP):
+            return []
+        if not user32.OpenClipboard(None):
+            return []
+        try:
+            hdrop = user32.GetClipboardData(CF_HDROP)
+            if not hdrop:
+                return []
+            count = shell32.DragQueryFileW(hdrop, 0xFFFFFFFF, None, 0)
+            files: list[str] = []
+            for idx in range(count):
+                needed = shell32.DragQueryFileW(hdrop, idx, None, 0)
+                if needed > 0:
+                    buf = ctypes.create_unicode_buffer(needed + 1)
+                    shell32.DragQueryFileW(hdrop, idx, buf, needed + 1)
+                    if buf.value:
+                        files.append(buf.value)
+            return files
+        finally:
+            user32.CloseClipboard()
+    except Exception:
+        return []
 
 
 def focus_window(hwnd: int) -> None:
