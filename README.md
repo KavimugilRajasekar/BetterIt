@@ -1,6 +1,6 @@
 # Better It
 
-> **v1.0.4** — Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
+> **v2.0.0** — Select text in any application, press **Ctrl+Space**, and a floating window opens with a grammar-corrected version. Click **Replace** to paste it back.
 
 > Curious about how the source is designed, or want to build it yourself?
 > See the **[Source & Architecture Guide](BetterIt/README.md)** inside the [`BetterIt/`](BetterIt) directory.

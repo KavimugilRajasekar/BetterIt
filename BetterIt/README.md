@@ -165,4 +165,4 @@ installs it to `%LOCALAPPDATA%\Programs\BetterIt\` (no admin required).
 4. Create a GitHub release tagged `v<version>` and attach `BetterIt.exe`.
 5. The install command in the root README picks it up automatically.
 
-Current version: **v1.0.4**
+Current version: **v2.0.0**

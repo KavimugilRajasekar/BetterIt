@@ -2,6 +2,11 @@
 
 All notable changes to Better It are documented here.
 
+## [2.0.0] — 2026-12-21
+
+### Changed
+* Version bump to 2.0.0.
+
 ## [1.0.4] — 2026-12-12
 
 ### Added
