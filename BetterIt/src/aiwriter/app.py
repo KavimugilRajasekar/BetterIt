@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import clipboard, llm
 from .hotkey import GlobalHotkey
+from .protector import check_sensitive_input
 from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast
 from .single_instance import ensure_single_instance
 from .window import FloatingWindow, load_fonts
@@ -166,6 +167,17 @@ class AIWriterApp(QObject):
             selected = clipboard.read_selected()
         except Exception as exc:
             self._window.show_error(f"Could not read selection: {exc}")
+            return
+
+        # Protective layer: stop before opening the UI or calling the AI if a
+        # .env file or secret credentials were accidentally selected.
+        dropped_files = clipboard.get_clipboard_files()
+        win_title = clipboard.get_window_title(self._source_hwnd)
+        block_reason = check_sensitive_input(
+            selected, file_paths=dropped_files, window_title=win_title
+        )
+        if block_reason:
+            QRErrorToast.show_on_screen(block_reason, title="Protected — Stopped")
             return
 
         if not selected or not selected.strip():

@@ -4,6 +4,9 @@ All notable changes to Better It are documented here.
 
 ## [2.0.0] — 2026-12-21
 
+### Added
+* **Protective Layer for `.env` files & secrets** — when a `.env` file (in Explorer or an editor) or `.env`-style credentials are accidentally selected and the hotkey is pressed, BetterIt immediately stops the process with a `Protected — Stopped` toast before opening the UI or sending anything to the AI. Also enforced as a guard inside `llm.transform_text`.
+
 ### Changed
 * Version bump to 2.0.0.
 

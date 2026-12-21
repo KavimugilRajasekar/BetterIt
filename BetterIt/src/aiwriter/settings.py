@@ -580,7 +580,7 @@ class QuickReplaceToast(QFrame):
             "color: #f0a500; font-size: 20px; font-family: 'Comfortaa'; padding-right: 4px;"
         )
         top_row.addWidget(icon_lbl)
-        title_lbl = QLabel("Quick Replace Failed")
+        title_lbl = QLabel(title)
         title_lbl.setStyleSheet(
             "color: #ffffff; font-size: 13px; font-weight: 700; font-family: 'Comfortaa';"
         )
@@ -646,7 +646,7 @@ class QRErrorToast(QWidget):
     No parent window needed — it's a top-level tool window.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, title: str = "Quick Replace Failed") -> None:
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
@@ -670,7 +670,7 @@ class QRErrorToast(QWidget):
         icon_lbl.setFixedWidth(32)
         top_row.addWidget(icon_lbl)
 
-        title_lbl = QLabel("Quick Replace Failed")
+        title_lbl = QLabel(title)
         title_lbl.setStyleSheet(
             "color: #ffffff; font-size: 15px; font-weight: 800;"
             " font-family: 'Comfortaa', sans-serif;"
@@ -725,8 +725,8 @@ class QRErrorToast(QWidget):
         painter.end()
 
     @staticmethod
-    def show_on_screen(message: str) -> "QRErrorToast":
-        return QRErrorToast(message)
+    def show_on_screen(message: str, title: str = "Quick Replace Failed") -> "QRErrorToast":
+        return QRErrorToast(message, title=title)
 
 
 class ExpandOverlay(QFrame):
