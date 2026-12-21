@@ -4,6 +4,7 @@ worker, and the clipboard paste-back into a single end-to-end loop.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from typing import Optional
 
@@ -16,7 +17,7 @@ from . import clipboard, llm
 from .hotkey import GlobalHotkey
 from .protector import check_sensitive_input
 from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast
-from .single_instance import ensure_single_instance
+from .single_instance import ensure_single_instance, release_single_instance
 from .window import FloatingWindow, load_fonts
 
 
@@ -104,9 +105,22 @@ class AIWriterApp(QObject):
         self._tray.setToolTip("BetterIt AI Writer")
 
         menu = QMenu()
-        quit_action = QAction("Quit BetterIt", menu)
+        self._open_settings_action = QAction("Open Settings", menu)
+        self._open_settings_action.triggered.connect(self._open_settings_from_tray)
+        menu.addAction(self._open_settings_action)
+
+        restart_action = QAction("Re-Start", menu)
+        restart_action.triggered.connect(self._restart)
+        menu.addAction(restart_action)
+
+        menu.addSeparator()
+
+        quit_action = QAction("Quit", menu)
         quit_action.triggered.connect(self._quit)
         menu.addAction(quit_action)
+
+        menu.aboutToShow.connect(self._sync_tray_menu_state)
+        self._tray_menu = menu
         self._tray.setContextMenu(menu)
         self._tray.show()
 
@@ -129,10 +143,33 @@ class AIWriterApp(QObject):
     @Slot()
     def _on_settings_opened(self) -> None:
         self._settings_open = True
+        self._sync_tray_menu_state()
 
     @Slot()
     def _on_settings_closed(self) -> None:
         self._settings_open = False
+        self._sync_tray_menu_state()
+
+    def _is_settings_open(self) -> bool:
+        """Return True if Settings (or its minimized pencil ball) is currently open."""
+        sw = getattr(self._window, "_settings_window", None)
+        if sw is not None and sw.isVisible():
+            return True
+        if sw is not None and getattr(sw, "_ball", None) is not None and sw._ball.isVisible():
+            return True
+        return bool(self._settings_open)
+
+    @Slot()
+    def _sync_tray_menu_state(self) -> None:
+        """Disable 'Open Settings' in the tray menu when Settings is already open."""
+        if hasattr(self, "_open_settings_action"):
+            self._open_settings_action.setEnabled(not self._is_settings_open())
+
+    @Slot()
+    def _open_settings_from_tray(self) -> None:
+        if self._is_settings_open():
+            return
+        self._window.reopen()
 
     @Slot()
     def _on_floating_opened(self) -> None:
@@ -381,10 +418,56 @@ class AIWriterApp(QObject):
             if target == self._active_qr_loader:
                 self._active_qr_loader = None
 
-    def _quit(self) -> None:
+    def _shutdown_resources(self) -> None:
+        """Stop workers, hotkey listener, tray icon, and single-instance mutex."""
         self._cleanup_worker()
         self._cleanup_qr_worker()
         self._hotkey.stop()
+        if hasattr(self, "_tray"):
+            self._tray.hide()
+        release_single_instance()
+
+    def _quit(self) -> None:
+        self._shutdown_resources()
+        self._qt.quit()
+
+    @Slot()
+    def _restart(self) -> None:
+        """Auto-quit the current instance and spawn a fresh BetterIt process."""
+        self._shutdown_resources()
+
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable]
+        else:
+            entry = (
+                os.path.abspath(sys.argv[0])
+                if sys.argv and sys.argv[0]
+                else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "run.py"))
+            )
+            cmd = [sys.executable, entry]
+
+        env = os.environ.copy()
+        for var in ("_MEIPASS2", "_PYI_ARCHIVE_FILE", "_PYI_SPLASH_IPC"):
+            env.pop(var, None)
+
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = (
+                getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            )
+
+        try:
+            subprocess.Popen(
+                cmd,
+                env=env,
+                close_fds=True,
+                creationflags=creationflags,
+            )
+        except Exception as exc:
+            QRErrorToast.show_on_screen(f"Could not restart BetterIt: {exc}", title="Restart Failed")
+            return
+
         self._qt.quit()
 
     # -- Entry point -------------------------------------------------------
