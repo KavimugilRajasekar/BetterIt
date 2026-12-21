@@ -7,6 +7,7 @@ All notable changes to Better It are documented here.
 ### Added
 * **Protective Layer for `.env` files & secrets** — when a `.env` file (in Explorer or an editor) or `.env`-style credentials are accidentally selected and the hotkey is pressed, BetterIt immediately stops the process with a `Protected — Stopped` toast before opening the UI or sending anything to the AI. Also enforced as a guard inside `llm.transform_text`.
 * **System Tray Menu (`Open Settings`, `Re-Start`, `Quit`)** — right-clicking the tray icon now offers `Open Settings` (automatically disabled when Settings is already open), `Re-Start` (cleanly quits and relaunches BetterIt), and `Quit`.
+* **Startup Update Notification** — once on each launch/boot, BetterIt checks GitHub Releases in the background and shows a native system tray notification if a newer version is available (clicking it opens the release page).
 
 ### Changed
 * Version bump to 2.0.0.

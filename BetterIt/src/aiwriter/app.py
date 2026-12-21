@@ -6,6 +6,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
+import webbrowser
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -13,11 +15,12 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot, Qt
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from . import clipboard, llm
+from . import __version__, clipboard, llm
 from .hotkey import GlobalHotkey
 from .protector import check_sensitive_input
-from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast
+from .settings import QuickReplaceToast, TransientPencilLoader, QRErrorToast, UpdateToast
 from .single_instance import ensure_single_instance, release_single_instance
+from .updater import check_for_update
 from .window import FloatingWindow, load_fonts
 
 
@@ -51,6 +54,8 @@ class GrammarWorker(QObject):
 class AIWriterApp(QObject):
     """Owns the QApplication, the floating window, and the hotkey listener."""
 
+    _update_found = Signal(str, str)  # (latest_version, release_url)
+
     def __init__(self) -> None:
         super().__init__()
         # Enforce single instance — kills any previous BetterIt process.
@@ -69,7 +74,12 @@ class AIWriterApp(QObject):
                 file=sys.stderr,
             )
 
+        if os.name == "nt":
+            self._register_windows_app_id()
+
         self._qt = QApplication(sys.argv)
+        self._qt.setApplicationName("BetterIt")
+        self._qt.setApplicationDisplayName("BetterIt")
         self._qt.setQuitOnLastWindowClosed(False)  # tray-only lifecycle
 
         # Load bundled typography cleanly on start
@@ -89,9 +99,15 @@ class AIWriterApp(QObject):
         self._floating_open: bool = False  # True while FloatingWindow itself is visible
         self._active_qr_loader: Optional[QWidget] = None
 
+        # Startup update-check state (daemon thread so shutdown never blocks/crashes)
+        self._shutting_down: bool = False
+        self._update_url: str = ""
+        self._update_found.connect(self._on_update_available, Qt.ConnectionType.QueuedConnection)
+
         self._setup_tray()
         self._connect_signals()
         self._hotkey.start()
+        QTimer.singleShot(2500, self._start_update_check)
 
     # -- Wiring ------------------------------------------------------------
 
@@ -122,6 +138,7 @@ class AIWriterApp(QObject):
         menu.aboutToShow.connect(self._sync_tray_menu_state)
         self._tray_menu = menu
         self._tray.setContextMenu(menu)
+        self._tray.messageClicked.connect(self._on_tray_message_clicked)
         self._tray.show()
 
     def _connect_signals(self) -> None:
@@ -418,8 +435,73 @@ class AIWriterApp(QObject):
             if target == self._active_qr_loader:
                 self._active_qr_loader = None
 
+    def _start_update_check(self) -> None:
+        """Check GitHub Releases once on startup in a daemon background thread."""
+        if self._shutting_down:
+            return
+
+        def _worker() -> None:
+            result = check_for_update()
+            if result is not None and not self._shutting_down:
+                latest_version, release_url = result
+                self._update_found.emit(latest_version, release_url)
+
+        threading.Thread(target=_worker, name="BetterIt-UpdateCheck", daemon=True).start()
+
+    def _register_windows_app_id(self) -> None:
+        """Register a per-user AppUserModelID so Windows 10/11 allows tray toasts."""
+        app_id = "BetterIt.AIWriter"
+        try:
+            import ctypes
+            import winreg
+            from . import get_resource_path
+
+            with winreg.CreateKey(
+                winreg.HKEY_CURRENT_USER,
+                rf"Software\Classes\AppUserModelId\{app_id}",
+            ) as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "BetterIt")
+                icon_path = get_resource_path("assets/pencil.png")
+                if os.path.exists(icon_path):
+                    winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon_path)
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        except Exception:
+            pass
+
+    @Slot(str, str)
+    def _on_update_available(self, latest_version: str, release_url: str) -> None:
+        """Show a native system tray notification and an update toast when a newer release exists."""
+        if self._shutting_down:
+            return
+        self._update_url = release_url
+        try:
+            if hasattr(self, "_tray") and QSystemTrayIcon.supportsMessages():
+                self._tray.showMessage(
+                    "BetterIt Update Available",
+                    f"Version v{latest_version} is available (you have v{__version__}). "
+                    "Click to open BetterIt on GitHub.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    8000,
+                )
+        except Exception:
+            pass
+        try:
+            UpdateToast.show_update(latest_version, __version__, release_url)
+        except Exception:
+            pass
+
+    @Slot()
+    def _on_tray_message_clicked(self) -> None:
+        if self._update_url:
+            try:
+                webbrowser.open(self._update_url)
+            except Exception:
+                pass
+
     def _shutdown_resources(self) -> None:
         """Stop workers, hotkey listener, tray icon, and single-instance mutex."""
+        self._shutting_down = True
         self._cleanup_worker()
         self._cleanup_qr_worker()
         self._hotkey.stop()

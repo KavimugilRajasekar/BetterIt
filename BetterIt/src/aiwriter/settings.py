@@ -729,6 +729,109 @@ class QRErrorToast(QWidget):
         return QRErrorToast(message, title=title)
 
 
+class UpdateToast(QWidget):
+    """Bottom-right clickable toast shown when a newer BetterIt release is found."""
+
+    _active_toast: Optional["UpdateToast"] = None
+
+    def __init__(self, latest_version: str, current_version: str, release_url: str) -> None:
+        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedWidth(360)
+        self._release_url = release_url
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(6)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
+
+        icon_lbl = QLabel()
+        pencil_path = get_resource_path("assets/pencil.png")
+        if os.path.exists(pencil_path):
+            pix = QPixmap(pencil_path).scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            icon_lbl.setPixmap(pix)
+        else:
+            icon_lbl.setText("✏")
+            icon_lbl.setStyleSheet("font-size: 18px; color: #ffffff;")
+        icon_lbl.setFixedWidth(28)
+        top_row.addWidget(icon_lbl)
+
+        title_lbl = QLabel("BetterIt Update Available")
+        title_lbl.setStyleSheet(
+            "color: #ffffff; font-size: 14px; font-weight: 800;"
+            " font-family: 'Comfortaa', sans-serif;"
+        )
+        top_row.addWidget(title_lbl, 1)
+        layout.addLayout(top_row)
+
+        msg_lbl = QLabel(
+            f"Version v{latest_version} is available (you have v{current_version}).\n"
+            "Click to open BetterIt on GitHub."
+        )
+        msg_lbl.setWordWrap(True)
+        msg_lbl.setStyleSheet(
+            "color: #cfe8cf; font-size: 12px; font-weight: 500;"
+            " font-family: 'Comfortaa', sans-serif; padding-left: 38px;"
+        )
+        layout.addWidget(msg_lbl)
+
+        self.adjustSize()
+
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            screen.right() - self.width() - 18,
+            screen.bottom() - self.height() - 18,
+        )
+
+        self._effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self._effect)
+        self._effect.setOpacity(1.0)
+
+        self._fade = QVariantAnimation(self)
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.setDuration(450)
+        self._fade.setEasingCurve(QEasingCurve.InQuad)
+        self._fade.valueChanged.connect(lambda v: self._effect.setOpacity(float(v)))
+        self._fade.finished.connect(self.close)
+        QTimer.singleShot(7500, self._fade.start)
+
+        self.show()
+        self.raise_()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.LeftButton and self._release_url:
+            try:
+                import webbrowser
+                webbrowser.open(self._release_url)
+            except Exception:
+                pass
+            self.close()
+            return
+        super().mousePressEvent(event)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect(), 18, 18)
+        painter.setBrush(QBrush(QColor("#16291a")))
+        painter.setPen(QPen(QColor("#5a9e60"), 2.0))
+        painter.drawPath(path)
+        painter.end()
+
+    @classmethod
+    def show_update(
+        cls, latest_version: str, current_version: str, release_url: str
+    ) -> "UpdateToast":
+        cls._active_toast = UpdateToast(latest_version, current_version, release_url)
+        return cls._active_toast
+
+
 class ExpandOverlay(QFrame):
     """
     Animated overlay that expands the Instructions editor to fill the settings
